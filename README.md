@@ -1,0 +1,59 @@
+# Archive Viewer — Beyond Purdue
+
+A free reader for the long-term process archive of legacy DCS installations. It reads copies of archive disks (`L_PROZ` files, header `PDA_003`), turns them into Parquet files, adds tag names from the plant's signal database extract, and shows the tags in a small web viewer on your own computer. No original vendor software is needed.
+
+- **Read-only.** Source files are only read, never changed. Nothing is sent anywhere; the viewer listens on 127.0.0.1 only.
+- **Open formats.** Output is plain Parquet, one file per archive file, readable by DuckDB, Python, R or Excel add-ins.
+- **Community:** [r/BeyondPurdue](https://www.reddit.com/r/BeyondPurdue/) and [beyondpurdue.com](https://www.beyondpurdue.com)
+- **License:** Apache 2.0 — © 2026 Beyond Purdue contributors
+
+Status: early release. Analog values decode correctly where checked; see "Known limits".
+
+## Please never share plant data
+
+Do not attach real archive files, plant names, signal lists or screenshots of real plant data to issues or discussions. Describe the error and use the synthetic demo (`npm run demo`) to reproduce it.
+
+## Quick start (macOS, Linux, Windows)
+
+Needs Node.js 20 or newer from [nodejs.org](https://nodejs.org).
+
+    git clone https://github.com/BeyondPurdue/archive-viewer.git
+    cd archive-viewer
+    npm ci
+    npm run demo        # synthetic demo disk with names
+    npm start           # opens http://127.0.0.1:8080
+
+On macOS you can also double-click `Archive Viewer.command` (first time: right-click, Open).
+
+## Your own archive
+
+    node bin/decode.mjs <disk folder | TAV folder | L_PROZ file> --out data --plant <name> [--jobs N]
+    node bin/bdm.mjs <folder with bpr_signal.dat and bpr_kennz.dat> --out data/<name>/_tags.parquet
+    npm start           # DATA_DIR=... PORT=... optional
+
+On macOS, `Decode Archive.command` asks for the folders.
+
+Output: `data/<plant>/<disk>/<TAV>.parquet`. Every file carries the decoder version, the source name and the SHA-256 of its source file. Names are never mixed between plants.
+
+## What it decodes
+
+- Header, catalogue count and all value records: function block, processor, instance, channel, block type, signal type, cause, quality, flags, 8-byte value and time (seconds plus nanoseconds).
+- Tag names (plant designation, signal, description, unit, range) joined on the archive address from the signal database extract.
+- Viewer: search by plant designation or description, up to 4 trends on one zoomable time axis (min/max per pixel), raw records.
+
+## Known limits
+
+- Some signal types are not plain floating-point values; binary signals and the meaning of cause, quality and flag bits are not fully decoded yet.
+- Only archive files with header `PDA_003` have been tested.
+
+## Measured
+
+On one real archive disk of 100 archive files (4.2 GB, 100.0 million values), on a 4-core Linux machine: decoded in 58 s with 4 workers to 734 MB of Parquet. Viewer start over the 100 files: 1.1 s; one tag across all files: 50 to 250 ms. The Node decoder output matched the Python reference decoder in `tools/` row by row on one real archive file.
+
+## Tests
+
+    npm test            # end-to-end test on synthetic data
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).

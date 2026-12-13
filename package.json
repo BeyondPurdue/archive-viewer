@@ -1,0 +1,26 @@
+{
+  "name": "archive-viewer",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Free reader for legacy DCS long-term archive files: decode to Parquet and browse tags in a small local web viewer",
+  "scripts": {
+    "start": "node server/server.mjs",
+    "decode": "node bin/decode.mjs",
+    "bdm": "node bin/bdm.mjs",
+    "demo": "node tools/make-demo.mjs demo && node bin/decode.mjs demo/disk --out data --plant demo && node bin/bdm.mjs demo/bdm --out data/demo/_tags.parquet",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "2.0.1-r.1",
+    "uplot": "^1.6.31"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BeyondPurdue/archive-viewer.git"
+  }
+}
