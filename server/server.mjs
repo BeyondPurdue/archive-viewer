@@ -31,7 +31,9 @@ const list = (fs_) => '[' + fs_.map((f) => `'${f.replace(/'/g, "''")}'`).join(',
 const t0 = Date.now();
 const db = await DuckDBInstance.create(':memory:');
 const con = await db.connect();
-await con.run(`CREATE VIEW ev AS SELECT * FROM read_parquet(${list(dataFiles)})`);
+// Binary signals: the state is flags bit 8 (files decoded before 0.4.0 carry leftover bytes in val, so derive it here too).
+await con.run(`CREATE VIEW ev AS SELECT * REPLACE (CASE WHEN sigtype = -3 THEN ((fl >> 8) & 1)::DOUBLE ELSE val END AS val)
+  FROM read_parquet(${list(dataFiles)})`);
 await con.run(nameFiles.length
   ? `CREATE TABLE names AS SELECT DISTINCT ON (fb, ap, inst, ea) * FROM read_parquet(${list(nameFiles)})`
   : `CREATE TABLE names (fb SMALLINT, ap SMALLINT, inst SMALLINT, ea SMALLINT, kks VARCHAR, sig VARCHAR, descr VARCHAR, unit VARCHAR, range VARCHAR)`);
@@ -44,6 +46,19 @@ await con.run(`CREATE TABLE tags AS
 const kv = (await con.runAndReadAll(`SELECT decode(key), decode(value) FROM parquet_kv_metadata(${list(dataFiles)})`)).getRows();
 const ws = kv.filter(([k]) => k === 'window_start_unix').map(([, v]) => Number(v) * 1000);
 const we = kv.filter(([k]) => k === 'window_end_unix').map(([, v]) => Number(v) * 1000 + 999);
+// Sequence of events: binary state changes from part 3 of each archive file, duplicates between files removed, in time
+// order. Part 2 repeats the last known state of every binary signal at the start of each file; records found only there
+// are kept as snapshots (snap = true), used for the state carried into a window but never listed as events.
+// Built in the background on its own connection so the signal view starts at once; event requests wait for it.
+const soeCon = await db.connect();
+let nSoe = null;
+const soeReady = (async () => {
+  await soeCon.run(`CREATE TABLE soe AS SELECT ts, fb, ap, inst, ea, ((fl >> 8) & 1)::UTINYINT st, cause, q, min(source) source, max(part) = 2 snap
+  FROM read_parquet(${list(dataFiles)}) WHERE sigtype = -3 AND part IN (2, 3) GROUP BY ts, fb, ap, inst, ea, st, cause, q ORDER BY ts`);
+  nSoe = Number((await soeCon.runAndReadAll('SELECT count(*) FROM soe WHERE NOT snap')).getRows()[0][0]);
+  console.log(`${nSoe} binary events ready after ${Date.now() - t0} ms`);
+})();
+soeReady.catch((e) => console.error(`binary events not available: ${e.message}`));
 const counts = (await con.runAndReadAll(`SELECT count(*), (SELECT count(*) FROM tags), (SELECT count(kks) FROM tags) FROM ev`)).getRows()[0].map(Number);
 const win = [Math.min(...ws), Math.max(...we), counts[0]];
 console.log(`loaded ${dataFiles.length} archive file(s), ${counts[0]} values, ${counts[1]} tags (${counts[2]} named) in ${Date.now() - t0} ms`);
@@ -61,7 +76,7 @@ async function q(sql, params) {
 
 async function api(url) {
   const s = url.searchParams;
-  if (url.pathname === '/api/info') return { plant, rows: num(win[2]), from: num(win[0]), to: num(win[1]), files: dataFiles.length, tags: counts[1], named: counts[2] };
+  if (url.pathname === '/api/info') return { plant, rows: num(win[2]), from: num(win[0]), to: num(win[1]), files: dataFiles.length, tags: counts[1], named: counts[2], events: nSoe };
   if (url.pathname === '/api/tags') {
     const term = (s.get('q') || '').trim();
     const sel = `SELECT fb, ap, inst, ea, k0, fbtype, sigtype, n, vmin, vmax, kks, sig, descr, unit, range FROM tags`;
@@ -81,9 +96,10 @@ async function api(url) {
   }
   if (url.pathname === '/api/tag') {
     const m2 = tagRe.exec(s.get('tag') || ''); if (!m2) throw new Error('tag must be fb.ap.inst.ea');
-    const r = await q(`SELECT kks, sig, descr, unit, range, n FROM tags WHERE fb = ? AND ap = ? AND inst = ? AND ea = ?`, m2.slice(1, 5).map(Number));
-    return r[0] ? { kks: r[0][0], sig: r[0][1], descr: r[0][2], unit: r[0][3], range: r[0][4], n: r[0][5] } : {};
+    const r = await q(`SELECT kks, sig, descr, unit, range, n, sigtype FROM tags WHERE fb = ? AND ap = ? AND inst = ? AND ea = ?`, m2.slice(1, 5).map(Number));
+    return r[0] ? { kks: r[0][0], sig: r[0][1], descr: r[0][2], unit: r[0][3], range: r[0][4], n: r[0][5], bin: r[0][6] === -3 } : {};
   }
+  if (url.pathname.startsWith('/api/soe')) return soeApi(url.pathname, s);
   const m = tagRe.exec(s.get('tag') || '');
   if (!m) throw new Error('tag must be fb.ap.inst.ea');
   const key = m.slice(1, 5).map(Number);
@@ -92,6 +108,17 @@ async function api(url) {
   if (url.pathname === '/api/series') {
     const px = Math.min(Math.max(Number(s.get('px') || 1200), 100), 4000);
     const n = (await q(`SELECT count(*) FROM ev WHERE ${cond}`, [...key, from, to]))[0][0];
+    const bin = (await q(`SELECT sigtype FROM tags WHERE fb = ? AND ap = ? AND inst = ? AND ea = ?`, key))[0]?.[0] === -3;
+    if (bin && n <= px * 4) {
+      // binary: one point per state change (the same change can sit in two archive files), the state carried in at the
+      // window start and held to the window end, so the stepped line shows the state over the whole window
+      const rows = await q(`SELECT DISTINCT epoch_ms(ts) t, val FROM ev WHERE ${cond} ORDER BY t`, [...key, from, to]);
+      const prev = await q(`SELECT val FROM ev WHERE fb = ? AND ap = ? AND inst = ? AND ea = ? AND ts < make_timestamp(? * 1000) ORDER BY ts DESC LIMIT 1`, [...key, from]);
+      const t = rows.map((r) => r[0]), v = rows.map((r) => r[1]);
+      if (prev.length) { t.unshift(from); v.unshift(prev[0][0]); }
+      if (v.length) { t.push(to); v.push(v.at(-1)); }
+      return { mode: 'raw', n, t, v };
+    }
     if (n <= px * 2) {
       const rows = await q(`SELECT epoch_ms(ts), val FROM ev WHERE ${cond} ORDER BY ts`, [...key, from, to]);
       return { mode: 'raw', n, t: rows.map((r) => r[0]), v: rows.map((r) => r[1]) };
@@ -112,10 +139,86 @@ async function api(url) {
   throw new Error('unknown endpoint');
 }
 
+// Filters shared by the event endpoints: time window, words (designation, signal, description, state text), state.
+function soeWhere(s) {
+  const from = Number(s.get('from') || win[0]), to = Number(s.get('to') || win[1]);
+  let where = `NOT e.snap AND e.ts BETWEEN make_timestamp(? * 1000) AND make_timestamp(? * 1000)`; const params = [from, to];
+  let term = (s.get('q') || '').trim();
+  const exact = tagRe.exec(term); // an address alone means exactly that signal
+  if (exact) { where += ' AND e.fb = ? AND e.ap = ? AND e.inst = ? AND e.ea = ?'; params.push(...exact.slice(1, 5).map(Number)); term = ''; }
+  if (term) for (const w of term.split(/\s+/).slice(0, 4)) {
+    where += ` AND (coalesce(n.kks, '') || ' ' || coalesce(n.sig, '') || ' ' || coalesce(n.descr, '') || ' ' || coalesce(n.range, '') || ' ' || e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea) ILIKE ?`;
+    params.push(`%${w}%`);
+  }
+  if (s.get('st') === '0' || s.get('st') === '1') { where += ' AND e.st = ?'; params.push(Number(s.get('st'))); }
+  const tg = tagRe.exec(s.get('tag') || '');
+  if (tg) { where += ' AND e.fb = ? AND e.ap = ? AND e.inst = ? AND e.ea = ?'; params.push(...tg.slice(1, 5).map(Number)); }
+  return { where, params, from, to };
+}
+const soeFrom = 'soe e LEFT JOIN names n USING (fb, ap, inst, ea)';
+async function soeApi(p, s) {
+  await soeReady;
+  const { where, params, from, to } = soeWhere(s);
+  if (p === '/api/soe') {
+    const limit = Math.min(Math.max(Number(s.get('limit') || 500), 1), 5000), offset = Math.max(Number(s.get('offset') || 0), 0);
+    const order = s.get('order') === 'desc' ? 'DESC' : 'ASC';
+    const rows = await q(`SELECT epoch_us(e.ts), strftime(e.ts, '%Y-%m-%d %H:%M:%S.%g'), e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea,
+        n.kks, n.sig, n.descr, n.range, e.st, printf('%08x', e.cause), e.q, e.source
+      FROM ${soeFrom} WHERE ${where} ORDER BY e.ts ${order}, e.fb, e.ap, e.inst, e.ea LIMIT ${limit} OFFSET ${offset}`, params);
+    const total = (await q(`SELECT count(*) FROM ${soeFrom} WHERE ${where}`, params))[0][0];
+    return { total, rows };
+  }
+  if (p === '/api/soe/hist') { // events per time bucket, for the timeline strip
+    const px = Math.min(Math.max(Number(s.get('px') || 600), 50), 2000);
+    const bucket = Math.max(1, Math.ceil((to - from) / px));
+    const rows = await q(`SELECT (epoch_ms(e.ts) // ?) * ? b, count(*) FROM ${soeFrom} WHERE ${where} GROUP BY b ORDER BY b`, [bucket, bucket, ...params]);
+    return { bucketMs: bucket, t: rows.map((r) => r[0]), n: rows.map((r) => r[1]) };
+  }
+  if (p === '/api/soe/top') { // signals with the most state changes
+    const rows = await q(`SELECT e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea id, any_value(n.kks), any_value(n.sig), any_value(n.descr), any_value(n.range),
+        count(*) c, count(*) FILTER (WHERE e.st = 1) c1, strftime(min(e.ts), '%Y-%m-%d %H:%M:%S.%g'), strftime(max(e.ts), '%Y-%m-%d %H:%M:%S.%g')
+      FROM ${soeFrom} WHERE ${where} GROUP BY id ORDER BY c DESC, id LIMIT 100`, params);
+    return { rows };
+  }
+  if (p === '/api/soe/bursts') { // busiest minutes: where trips and upsets show up; one per 10-minute span
+    const rows = await q(`WITH m AS (SELECT epoch_ms(date_trunc('minute', e.ts)) t, count(*) c, count(DISTINCT (e.fb, e.ap, e.inst, e.ea)) sigs,
+        epoch_us(min(e.ts)) first FROM ${soeFrom} WHERE ${where} GROUP BY 1),
+      r AS (SELECT *, row_number() OVER (PARTITION BY t // 600000 ORDER BY sigs DESC, c DESC) k FROM m)
+      SELECT t, c, sigs, first FROM r WHERE k = 1 ORDER BY sigs DESC, c DESC LIMIT 15`, params);
+    return { rows };
+  }
+  if (p === '/api/soe/timeline') { // one row per signal that changes in the window, ordered by its first change
+    const sigs = await q(`SELECT e.fb, e.ap, e.inst, e.ea, any_value(n.kks), any_value(n.sig), any_value(n.descr), any_value(n.range), epoch_us(min(e.ts)) first, count(*)
+      FROM ${soeFrom} WHERE ${where} GROUP BY e.fb, e.ap, e.inst, e.ea ORDER BY first, e.fb, e.ap, e.inst, e.ea LIMIT 80`, params);
+    if (!sigs.length) return { rows: [] };
+    const keys = sigs.map((r) => `(${r.slice(0, 4).map(Number).join(', ')})`).join(', ');
+    const inKeys = `(e.fb, e.ap, e.inst, e.ea) IN (${keys})`;
+    const ch = await q(`SELECT e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea, epoch_us(e.ts), e.st FROM soe e
+      WHERE NOT e.snap AND ${inKeys} AND e.ts BETWEEN make_timestamp(? * 1000) AND make_timestamp(? * 1000) ORDER BY e.ts`, [from, to]);
+    // state carried into the window: the last change or snapshot before it (null if the archive holds none)
+    const prev = await q(`SELECT e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea, arg_max(e.st, e.ts)::INTEGER FROM soe e
+      WHERE ${inKeys} AND e.ts < make_timestamp(? * 1000) GROUP BY ALL`, [from]);
+    const pm = new Map(prev), cm = new Map();
+    for (const [id, us, st] of ch) { if (!cm.has(id)) cm.set(id, []); cm.get(id).push([us, st]); }
+    return { rows: sigs.map(([fb, ap, inst, ea, kks, sig, descr, range, first, c]) => {
+      const id = `${fb}.${ap}.${inst}.${ea}`; return { id, kks, sig, descr, range, first, n: c, before: pm.has(id) ? pm.get(id) : null, ch: cm.get(id) || [] };
+    }), more: sigs.length === 80 };
+  }
+  if (p === '/api/soe.csv') { // the filtered list as a spreadsheet file, at most 200,000 rows
+    const rows = await q(`SELECT strftime(e.ts, '%Y-%m-%d %H:%M:%S.%g'), coalesce(n.kks, ''), coalesce(n.sig, ''), coalesce(n.descr, ''), e.st, coalesce(n.range, ''),
+        printf('%08x', e.cause), e.q, e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea, e.source
+      FROM ${soeFrom} WHERE ${where} ORDER BY e.ts, e.fb, e.ap, e.inst, e.ea LIMIT 200000`, params);
+    const cell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    return { csv: ['time_utc,plant_designation,signal,description,state,text_for_1,cause,quality,address,source', ...rows.map((r) => r.map(cell).join(','))].join('\r\n') + '\r\n' };
+  }
+  throw new Error('unknown endpoint');
+}
+
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 const files = {
   '/': path.join(root, 'web', 'index.html'),
   '/app.js': path.join(root, 'web', 'app.js'),
+  '/events.js': path.join(root, 'web', 'events.js'),
   '/uPlot.min.css': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.min.css'),
   '/uPlot.iife.min.js': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.iife.min.js'),
 };
@@ -128,6 +231,10 @@ http.createServer(async (req, res) => {
   try {
     if (url.pathname.startsWith('/api/')) {
       const t0 = Date.now(); const body = await api(url);
+      if (body && typeof body.csv === 'string') {
+        res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="events.csv"' });
+        return res.end('\ufeff' + body.csv);
+      }
       res.writeHead(200, { 'content-type': 'application/json', 'x-query-ms': String(Date.now() - t0) });
       return res.end(JSON.stringify(body));
     }

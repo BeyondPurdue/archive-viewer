@@ -21,11 +21,13 @@ try {
   for (let i = 0; !/viewer on/.test(log); i++) { if (i > 480) throw new Error('viewer did not start'); await wait(250); }
   const base = `http://127.0.0.1:${port}`;
   const get = async (u) => (await fetch(base + u)).json();
+  await get('/api/soe?limit=1'); // waits until the event table is built
   const info = await get('/api/info');
-  assert.equal(info.plant, 'demo'); assert.equal(info.files, 30); assert.equal(info.named, 10); assert.ok(info.rows > 100000);
-  const t = await get('/api/tags?q=steam%20pressure'); const [fb, ap, inst, ea] = t.rows[0];
+  assert.equal(info.plant, 'demo'); assert.equal(info.files, 30); assert.equal(info.named, 22); assert.ok(info.rows > 100000); assert.ok(info.events > 1000);
+  const t = await get('/api/tags?q=steam%20pressure'); const [fb, ap, inst, ea] = t.rows.find((r) => r[6] === -1);
   const s = await get(`/api/series?tag=${fb}.${ap}.${inst}.${ea}&px=2000`); assert.ok(s.n > 1000);
   assert.match(await (await fetch(base + '/')).text(), /Archive Viewer/);
+  assert.match(await (await fetch(base + '/events.js')).text(), /api\/soe/);
   assert.equal(await raw('evil.example:' + port), 403);
   assert.ok(fs.existsSync(path.join(tmp, 'data', 'demo', '_tags.parquet')));
   console.log(`package OK on ${process.platform}-${process.arch}: ${info.rows} values, ${info.files} files, runtime ${node}`);

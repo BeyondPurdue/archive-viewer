@@ -11,23 +11,36 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'av-'));
 const node = (...a) => execFileSync(process.execPath, a, { cwd: root, encoding: 'utf8' });
 
 test('demo archive decodes, gets names and is served', async () => {
-  node('tools/make-demo.mjs', tmp, '--days', '2');
+  node('tools/make-demo.mjs', tmp, '--days', '10');
   const dec = node('bin/decode.mjs', path.join(tmp, 'disk'), '--out', path.join(tmp, 'data'), '--plant', 'demo');
-  assert.match(dec, /2 ok, 0 failed/);
+  assert.match(dec, /10 ok, 0 failed/);
   node('bin/bdm.mjs', path.join(tmp, 'bdm'), '--out', path.join(tmp, 'data', 'demo', '_tags.parquet'));
   const port = 18000 + Math.floor(Math.random() * 1000);
   const srv = spawn(process.execPath, ['server/server.mjs'], { cwd: root, env: { ...process.env, DATA_DIR: path.join(tmp, 'data'), PORT: String(port) } });
   try {
     await new Promise((ok, bad) => { const to = setTimeout(bad, 30000); srv.stdout.on('data', (d) => /viewer on/.test(d) && (clearTimeout(to), ok())); srv.on('exit', bad); });
     const get = async (u) => (await fetch(`http://127.0.0.1:${port}${u}`)).json();
+    await get('/api/soe?limit=1'); // waits until the event table is built
     const info = await get('/api/info');
-    assert.equal(info.files, 2); assert.equal(info.tags, 10); assert.equal(info.named, 10);
+    assert.equal(info.files, 10); assert.equal(info.tags, 22); assert.equal(info.named, 22); assert.ok(info.events > 1000);
     const t = await get('/api/tags?q=steam%20pressure');
-    assert.equal(t.total, 2); assert.equal(t.rows[0][10].endsWith('CP001'), true);
-    const [fb, ap, inst, ea] = t.rows[0];
-    const s = await get(`/api/series?tag=${fb}.${ap}.${inst}.${ea}&px=4000`);
+    assert.equal(t.total, 3); // two pressures and the binary high-pressure alarm
+    const an = t.rows.find((r) => r[6] === -1); assert.equal(an[10].endsWith('CP001'), true);
+    const [fb, ap, inst, ea] = an;
+    const s = await get(`/api/series?tag=${fb}.${ap}.${inst}.${ea}&px=4000&from=${info.from}&to=${info.from + 2 * 86400e3}`); // before the trip
     assert.ok(s.n > 1000); assert.ok(s.v.every((v) => v > 30 && v < 50));
     const r = await get(`/api/raw?tag=${fb}.${ap}.${inst}.${ea}&limit=5`);
     assert.equal(r.rows.length, 5);
+    // binary events: the invented trip on day 10 comes out first among the busiest minutes, in millisecond order
+    const b = await get('/api/soe/bursts');
+    assert.equal(b.rows[0][2], 7);
+    const e = await get(`/api/soe?from=${b.rows[0][0]}&to=${b.rows[0][0] + 60000}`);
+    assert.deepEqual(e.rows.map((x) => x[3] + ' ' + x[4] + ' ' + x[7]), ['00MKA01 EU001 XB01 1', '00BAC01 GS001 XB01 0', '00BAC01 GS001 XB02 1',
+      '10HAH50 CP001 XH01 1', '10LAC10 AP001 XB01 0', '20LAC10 AP001 XB01 0', '10HNC10 AN001 XB01 0']);
+    assert.equal(e.rows[1][1], e.rows[0][1].slice(0, 20) + '012');
+    assert.equal(e.rows[0][6], 'tripped');
+    // a binary chart holds the state over the whole window and plots only 0 or 1
+    const bs = await get(`/api/series?tag=${e.rows[0][2]}`);
+    assert.ok(bs.v.every((v) => v === 0 || v === 1)); assert.equal(bs.t.at(-1), info.to);
   } finally { srv.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });

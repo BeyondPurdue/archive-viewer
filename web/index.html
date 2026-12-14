@@ -30,10 +30,41 @@ table{border-collapse:collapse;width:100%;background:#fff;font-size:12px}
 th,td{border-bottom:1px solid #eee;padding:4px 8px;text-align:left;font-family:ui-monospace,Menlo,monospace}
 th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
 .empty{color:var(--muted);padding:40px;text-align:center}
+.tabs{display:flex;gap:4px;margin-left:12px}.tabs button{background:transparent;border:1px solid #6d84a3;color:#dfe6ef;padding:4px 12px}.tabs button.on{background:var(--orange);border-color:var(--orange);color:#fff}
+.hidden{display:none!important}
+#evside h4{margin:10px 10px 4px;font-size:12px;color:var(--navy);text-transform:uppercase;letter-spacing:.04em}
+#evside .it{padding:6px 10px;border-bottom:1px solid #f0ebe0;cursor:pointer;font-size:12px}#evside .it:hover{background:#f6f1e6}
+#evside .it b{font-family:ui-monospace,Menlo,monospace;color:var(--navy);font-weight:600}#evside .it span{color:var(--muted);display:block}
+#hist{background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:8px;height:70px;position:relative;cursor:crosshair}
+#hist div{position:absolute;bottom:0;background:var(--navy)}#hist .sel{position:absolute;top:0;bottom:0;background:rgba(224,123,36,.25)}
+#evt td.st1{color:#b5520a;font-weight:600}#evt td.st0{color:var(--navy)}#evt tr:hover td{background:#fbf3e7}#evt td.rel{color:var(--muted)}
+#evt tr.first td{border-top:2px solid var(--orange)}#evt a{color:var(--navy);cursor:pointer;text-decoration:underline}
+.pager{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
+.seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}.seg button.on{background:var(--navy);color:#fff}
+#tl{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:calc(100vh - 330px)}
+#tl svg text{font:11px ui-monospace,Menlo,monospace;fill:#222}#tl svg .d{font-family:system-ui;fill:var(--muted)}#tl svg .lab{cursor:pointer}#tl svg .lab:hover text{fill:var(--orange)}
+#sigpanel{background:#fff;border:1px solid var(--orange);border-radius:8px;padding:10px 12px;margin-bottom:8px;position:relative}
+#sigpanel h3{margin:0 0 2px;font:600 14px ui-monospace,Menlo,monospace;color:var(--navy)}#sigpanel .x{position:absolute;right:8px;top:6px}
+#sigbars{height:60px;position:relative;margin:6px 0;border-bottom:1px solid var(--line)}#sigbars div{position:absolute;bottom:0;background:var(--orange)}
 </style></head><body>
-<header><h1>Archive Viewer</h1><span id="info">loading</span><span style="margin-left:auto">lab prototype, read-only, times in UTC</span></header>
+<header><h1>Archive Viewer</h1><span id="info">loading</span><span class="tabs"><button class="on" id="tabSig">Signals</button><button id="tabEv">Events (SOE)</button></span><span style="margin-left:auto">lab prototype, read-only, times in UTC</span></header>
 <main>
-<aside>
+<aside id="evside" class="hidden">
+  <h4>Busiest minutes</h4><div class="hint" style="padding:0 10px 4px">Most binary signals changing within one minute. Often trips or upsets; check them.</div><div id="bursts"></div>
+  <h4>Most state changes</h4><div id="top"></div>
+</aside>
+<section id="evmain" class="hidden">
+  <div class="bar"><input id="eq" placeholder="Filter: designation, signal, description or state text" autocomplete="off" style="flex:1;min-width:240px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;font:inherit">
+  <select id="est" style="padding:6px;border:1px solid var(--line);border-radius:6px;font:inherit"><option value="">Both states</option><option value="1">To 1 only</option><option value="0">To 0 only</option></select>
+  <button class="alt" id="ereset">Full window</button><span class="seg"><button class="alt on" id="vlist">List</button><button class="alt" id="vtl">Timeline</button></span><button class="alt" id="ecsv" title="Download the filtered events as a CSV file (up to 200,000 rows)">CSV</button><span class="hint" id="ecount"></span></div>
+  <div id="sigpanel" class="hidden"></div>
+  <div class="hint" id="ewin" style="margin-bottom:4px"></div>
+  <div id="hist" title="Events over time. Drag to zoom."></div>
+  <div class="pager"><button class="alt" id="eprev">Earlier</button><button class="alt" id="enext">Later</button><span class="hint">Binary state changes in time order, millisecond resolution, duplicates between archive files removed. +ms is the time since the first event on this page. Click a designation for its history.</span></div>
+  <div id="evt"></div>
+  <div id="tl" class="hidden"></div>
+</section>
+<aside id="sigside">
   <div class="search">
     <input id="q" placeholder="Search plant designation or description, or address 207.341" autocomplete="off">
     <select id="sort"><option value="busy">Most values</option><option value="kks">By designation</option><option value="key">By address</option></select><label class="hint"><input type="checkbox" id="named"> named only</label>
@@ -41,7 +72,7 @@ th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
   </div>
   <div id="tags"></div>
 </aside>
-<section>
+<section id="sigmain">
   <div class="bar"><button class="alt" id="reset">Full window</button><button class="alt" id="clear">Clear selection</button>
   <label class="hint">From <input type="datetime-local" id="from" step="1"></label><label class="hint">to <input type="datetime-local" id="to" step="1"></label><button class="alt" id="apply">Show</button><span class="hint">Click up to 4 tags. Drag across a chart to zoom; all charts follow.</span><span class="hint" id="stat"></span></div>
   <div id="charts"><div class="empty">Select a tag on the left.</div></div>
@@ -51,4 +82,5 @@ th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
 </main>
 <script src="/uPlot.iife.min.js"></script>
 <script src="/app.js"></script>
+<script src="/events.js"></script>
 </body></html>

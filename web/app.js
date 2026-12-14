@@ -10,10 +10,12 @@ const sync = uPlot.sync('tags');
 async function loadTags() {
   const [j] = await get(`/api/tags?q=${encodeURIComponent($('q').value)}&sort=${$('sort').value}&named=${$('named').checked ? 1 : 0}`);
   $('count').textContent = `${j.total.toLocaleString()} tags match${j.total > j.rows.length ? `, showing ${j.rows.length}` : ''}`;
-  $('tags').innerHTML = j.rows.map(([fb, ap, inst, ea, k0, fbt, st, n, lo, hi, kks, sig, descr, unit]) => {
+  $('tags').innerHTML = j.rows.map(([fb, ap, inst, ea, k0, fbt, st, n, lo, hi, kks, sig, descr, unit, range]) => {
     const id = `${fb}.${ap}.${inst}.${ea}`; names[id] = { kks, sig, descr, unit };
     const title = kks ? `<b>${esc(kks)} ${esc(sig || '')}</b><span class="d">${esc(descr || '')}</span><span class="a">${id}</span>` : `<b>${id}</b><span class="d">no name in the signal database extract</span>`;
-    return `<div class="tag${sel.includes(id) ? ' sel' : ''}" data-id="${id}"><div>${title}</div><small>${n.toLocaleString()} values<br>${(+lo).toPrecision(4)} … ${(+hi).toPrecision(4)} ${esc(unit || '')}</small></div>`;
+    names[id].bin = st === -3; names[id].range = range;
+    const span = st === -3 ? `binary${range ? ` · 1 = ${esc(range)}` : ''}` : `${(+lo).toPrecision(4)} … ${(+hi).toPrecision(4)} ${esc(unit || '')}`;
+    return `<div class="tag${sel.includes(id) ? ' sel' : ''}" data-id="${id}"><div>${title}</div><small>${n.toLocaleString()} values<br>${span}</small></div>`;
   }).join('');
 }
 
@@ -25,18 +27,19 @@ async function draw() {
   const w = box.clientWidth - 16, stats = [];
   for (const tag of sel) {
     const [s, ms] = await get(`/api/series?tag=${tag}&from=${from}&to=${to}&px=${Math.round(w)}`);
+    if (!names[tag]) { const [t] = await get(`/api/tag?tag=${tag}`); names[tag] = t; }
     stats.push(`${label(tag)}: ${s.n.toLocaleString()} values, ${s.mode}, ${ms} ms`);
     const div = document.createElement('div'); div.className = 'chart';
-    if (!names[tag]) { const [t] = await get(`/api/tag?tag=${tag}`); names[tag] = t; }
     const nm = names[tag] || {};
-    div.innerHTML = `<h3>${esc(label(tag))} <span>${esc(nm.descr || '')}${nm.unit ? ` [${esc(nm.unit)}]` : ''} · ${tag} · ${s.n.toLocaleString()} values in window${s.mode === 'minmax' ? `, min/max per ${Math.round(s.bucketMs / 1000)} s` : ''}</span></h3>`;
+    const bin = nm.bin ?? s.v.every((x) => x === 0 || x === 1);
+    div.innerHTML = `<h3>${esc(label(tag))} <span>${esc(nm.descr || '')}${nm.unit && !bin ? ` [${esc(nm.unit)}]` : ''}${bin ? ` · binary${nm.range ? `, 1 = ${esc(nm.range)}` : ''}` : ''} · ${tag} · ${s.n.toLocaleString()} values in window${s.mode === 'minmax' ? `, min/max per ${Math.round(s.bucketMs / 1000)} s` : ''}</span></h3>`;
     box.appendChild(div);
     const p = new uPlot({
-      width: w, height: 190, cursor: { sync: { key: sync.key } },
-      scales: { x: { time: true }, y: { range: (u, lo, hi) => { const pad = hi > lo ? (hi - lo) * 0.08 : Math.max(Math.abs(hi) * 0.01, 0.01); return [lo - pad, hi + pad]; } } },
+      width: w, height: bin ? 110 : 190, cursor: { sync: { key: sync.key } },
+      scales: { x: { time: true, range: () => [from / 1000, to / 1000] }, y: { range: bin ? () => [-0.15, 1.15] : (u, lo, hi) => { const pad = hi > lo ? (hi - lo) * 0.08 : Math.max(Math.abs(hi) * 0.01, 0.01); return [lo - pad, hi + pad]; } } },
       series: [{ value: (u, v) => v == null ? '' : fmt(v * 1000) }, { label: label(tag), stroke: '#1f3a5f', width: 1, paths: uPlot.paths.stepped({ align: 1 }) }],
       tzDate: (ts) => uPlot.tzDate(new Date(ts * 1e3), 'Etc/UTC'),
-      axes: [{}, { size: 70 }],
+      axes: [{}, bin ? { size: 70, splits: () => [0, 1], values: (u, v) => v.map((x) => (x === 1 && nm.range ? nm.range.slice(0, 9) : String(x))) } : { size: 70 }],
       hooks: { setSelect: [(u) => { if (u.select.width < 5) return; const a = u.posToVal(u.select.left, 'x') * 1000, b = u.posToVal(u.select.left + u.select.width, 'x') * 1000; range = [Math.round(a), Math.round(b)]; draw(); }] },
     }, [s.t.map((t) => t / 1000), s.v], div);
     plots.push(p);
@@ -62,7 +65,11 @@ $('clear').onclick = () => { sel = []; loadTags(); draw(); };
 window.onresize = () => { clearTimeout(deb); deb = setTimeout(draw, 300); };
 (async () => {
   [info] = await get('/api/info');
-  $('info').textContent = `${info.plant} · ${info.files} archive file(s) · ${info.rows.toLocaleString()} values · ${info.tags.toLocaleString()} tags, ${info.named.toLocaleString()} named · ${fmt(info.from)} – ${fmt(info.to)} UTC`;
+  $('info').textContent = `${info.plant} · ${info.files} archive file(s) · ${info.rows.toLocaleString()} values · ${info.tags.toLocaleString()} tags, ${info.named.toLocaleString()} named · ${info.events == null ? 'binary events being prepared' : `${info.events.toLocaleString()} binary events`} · ${fmt(info.from)} – ${fmt(info.to)} UTC`;
+  window.dispatchEvent(new Event('av-info'));
   await loadTags();
   const pre = new URLSearchParams(location.search).get('tags'); if (pre) { sel = pre.split(',').slice(0, 4); loadTags(); draw(); }
 })();
+// used by the event list: chart one tag around a moment
+window.av = { get info() { return info; }, fmt, get, esc,
+  openTag(id, from, to) { if (!sel.includes(id)) sel = [...sel, id].slice(-4); range = [from, to]; loadTags(); draw(); } };

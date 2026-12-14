@@ -49,16 +49,19 @@ Output: `data/<plant>/<disk>/<TAV>.parquet`. Every file carries the decoder vers
 
 - Header, catalogue count and all value records: function block, processor, instance, channel, block type, signal type, cause, quality, flags, 8-byte value and time (seconds plus nanoseconds).
 - Tag names (plant designation, signal, description, unit, range) joined on the archive address from the signal database extract.
-- Viewer: search by plant designation or description, up to 4 trends on one zoomable time axis (min/max per pixel), raw records.
+- Binary signals: the state is bit 0 of flag byte 30 (the 8-byte value field of a binary record is not used). Binary charts are drawn as 0/1 steps with the signal's text for state 1.
+- Viewer, Signals tab: search by plant designation or description, up to 4 trends on one zoomable time axis (min/max per pixel), raw records.
+- Viewer, Events (SOE) tab: every binary state change in time order to the millisecond, duplicates between archive files removed; filter by words and state; event density strip with drag-to-zoom; busiest minutes (often trips or upsets); signals with the most changes; a timeline with one row per signal in the order of its first change; per-signal history of changes; CSV export.
 
 ## Known limits
 
-- Some signal types are not plain floating-point values; binary signals and the meaning of cause, quality and flag bits are not fully decoded yet.
+- Some signal types (-5 to -12) are not decoded yet. The meaning of the cause codes, of quality 128 and of the other flag bits is not known; they are shown as raw numbers.
+- The Events tab lists binary state changes from the process archive. Alarm classes (alarm, warning, fault) are not in these files, so events are not grouped by class.
 - Only archive files with header `PDA_003` have been tested.
 
 ## Measured
 
-On one real archive disk of 100 archive files (4.2 GB, 100.0 million values), on a 4-core Linux machine: decoded in 58 s with 4 workers to 734 MB of Parquet. Viewer start over the 100 files: 1.1 s; one tag across all files: 50 to 250 ms. The Node decoder output matched the Python reference decoder in `tools/` row by row on one real archive file.
+On one real archive disk of 100 archive files (4.2 GB, 100.0 million values), on a 4-core Linux machine: decoded in 58 s with 4 workers to 734 MB of Parquet. Viewer start over the 100 files: 2.3 s, with the 11.4 million binary events ready after 5.9 s (about 1.8 GB of memory in total); one tag across all files: 50 to 250 ms; one page of events: 0.2 to 1.7 s. The Node decoder output matched the Python reference decoder in `tools/` row by row on one real archive file.
 
 ## Tests
 
