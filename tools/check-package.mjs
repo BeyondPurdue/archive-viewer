@@ -31,6 +31,11 @@ try {
   assert.match(await (await fetch(base + '/explorer.js')).text(), /classhist/);
   assert.match(await (await fetch(base + '/stats.js')).text(), /soe\/stats/);
   assert.match(await (await fetch(base + '/import.js')).text(), /api\/import/);
+  assert.match(await (await fetch(base + '/reports.js')).text(), /api\/report/);
+  assert.match(await (await fetch(base + '/range.js')).text(), /api\/coverage/);
+  assert.match(await (await fetch(base + '/nav.js')).text(), /av-tab/);
+  assert.match(await (await fetch(base + '/manual.html')).text(), /User Manual/);
+  assert.equal((await get('/api/coverage')).files.length, 30);
   const pl = await get('/api/plants'); assert.equal(pl.plants.length, 1); assert.equal(pl.job.state, 'idle');
   assert.equal(await raw('evil.example:' + port), 403);
   assert.ok(fs.existsSync(path.join(tmp, 'data', 'demo', '_tags.parquet')));

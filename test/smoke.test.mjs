@@ -78,6 +78,33 @@ test('demo archive decodes, gets names and is served', async () => {
     const w0 = b.rows[0][0] - 30 * 60000, w1 = b.rows[0][0] + 30 * 60000;
     const tw = await get(`/api/soe/timeline?from=${w0}&to=${w1}&cls=0`);
     assert.ok(tw.rows.length > 0 && tw.rows.every((x) => x.ch.every(([us]) => us >= w0 * 1000 && us <= w1 * 1000)));
+    // 0.6.0: paging, navigator tree, own groups, reports and the data range
+    const p1 = await get('/api/tags?limit=10'), p2 = await get('/api/tags?limit=10&offset=20');
+    assert.equal(p1.total, 22); assert.equal(p2.offset, 20); assert.equal(p2.rows.length, 2);
+    const tu = await get('/api/tree?by=kks');
+    assert.equal(tu.level, 'unit'); assert.equal(tu.rows.reduce((x, r) => x + r.n, 0), 22);
+    const tp = await get('/api/tree?by=place');
+    assert.equal(tp.rows.reduce((x, r) => x + r.n, 0), 22);
+    let tr = tu, pth = [];
+    while (tr.level !== 'signals') { pth = [...pth, tr.rows[0].key]; tr = await get(`/api/tree?by=kks&path=${encodeURIComponent(JSON.stringify(pth))}`); }
+    assert.ok(tr.rows.length >= 1);
+    const pj = (u, body) => fetch(`http://127.0.0.1:${port}${u}`, { method: 'POST', headers: { 'x-av': '1' }, body: JSON.stringify(body) });
+    const mine = an.slice(0, 4).join('.'), other = t.rows[1].slice(0, 4).join('.');
+    const g = await (await pj('/api/mygroups', { name: 'My pressures', text: 'test', members: [mine, other] })).json();
+    assert.equal(g.id, 'u1');
+    assert.equal((await get('/api/tags?group=u1')).total, 2);
+    const gl = await get('/api/groups');
+    assert.equal(gl.mine, 1); assert.equal(gl.rows[0][0], 'u1');
+    const rp = await get(`/api/report?tags=${mine},${other}&stats=avg,max&from=${info.from}&to=${info.from + 86400e3}&step=3600000`);
+    assert.equal(rp.t.length, 24); assert.equal(rp.cols.length, 2);
+    assert.ok(rp.cols[0].v.every((v) => v == null || (v > 30 && v < 50))); assert.ok(rp.cols[0].total > 30 && rp.cols[0].total < 50);
+    assert.equal((await (await pj('/api/myreports', { name: 'Daily', tags: [{ id: mine, stat: 'avg' }], step: 86400000 })).json()).id, 'u1');
+    const cv = await get('/api/coverage');
+    assert.equal(cv.files.length, 10); assert.equal(cv.gaps.length, 0); assert.equal(cv.ownGroups, 1); assert.equal(cv.ownReports, 1);
+    assert.equal(cv.names.reduce((x, r) => x + r.n, 0), 22); assert.ok(cv.extract && cv.extract.names >= 22);
+    assert.equal(cv.days.reduce((x, d) => x + d.n, 0) + cv.carried.values, info.rows);
+    await pj('/api/mygroups/delete?id=u1', {}); await pj('/api/myreports/delete?id=u1', {});
+    assert.equal((await get('/api/mygroups')).rows.length, 0); assert.equal((await get('/api/myreports')).rows.length, 0);
     // import in the browser: refused without the page's header, then a second plant decoded with names and opened
     const post = (u, body, h = { 'x-av': '1' }) => fetch(`http://127.0.0.1:${port}${u}`, { method: 'POST', headers: h, body: JSON.stringify(body) });
     assert.equal((await post('/api/import', { src: path.join(tmp, 'disk'), plant: 'x' }, {})).status, 403);

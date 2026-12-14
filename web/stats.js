@@ -41,7 +41,7 @@
   function pareto() {
     const box = $('spareto'), rows = data.rows.slice(0, 40);
     if (!rows.length) { box.innerHTML = '<div class="empty">No binary events match.</div>'; $('sparh').textContent = ''; return; }
-    const W = Math.max(600, box.clientWidth - 2), H = 330, L = 62, R = 46, T = 14, B = 118, pw = W - L - R, ph = H - T - B;
+    const W = Math.max(600, box.clientWidth - 2), H = 360, L = 62, R = 46, T = 14, B = 150, pw = W - L - R, ph = H - T - B;
     const max = rows[0].c, bw = pw / rows.length;
     const y = (v) => T + ph - (v / max) * ph, yc = (f) => T + ph - f * ph;
     let s = `<svg width="${W}" height="${H}">`;
@@ -50,8 +50,9 @@
     rows.forEach((r, i) => {
       const x = L + i * bw;
       s += `<rect x="${x + 1}" y="${y(r.c)}" width="${Math.max(1, bw - 2)}" height="${T + ph - y(r.c)}" fill="#1f3a5f" data-i="${i}" style="cursor:pointer"><title>${esc(r.lab)} ${esc(r.descr)}: ${r.c.toLocaleString()} changes, ${(r.share * 100).toFixed(1)} %</title></rect>`;
-      const t = r.lab.length > 14 ? `${r.lab.slice(0, 13)}…` : r.lab;
-      s += `<text transform="translate(${x + bw / 2 + 3},${T + ph + 8}) rotate(-55)" text-anchor="end">${esc(t)}</text>`;
+      // full names under the bars (the longest designations of the extract fit); only very long labels are shortened
+      const t = r.lab.length > 24 ? `${r.lab.slice(0, 23)}…` : r.lab;
+      s += `<text transform="translate(${x + bw / 2 + 3},${T + ph + 8}) rotate(-60)" text-anchor="end" style="font-size:${bw < 18 ? 9 : 10.5}px">${esc(t)}</text>`;
     });
     s += `<polyline fill="none" stroke="#e07b24" stroke-width="2" points="${rows.map((r, i) => `${L + i * bw + bw / 2},${yc(r.cum)}`).join(' ')}"/>`;
     s += rows.map((r, i) => `<circle cx="${L + i * bw + bw / 2}" cy="${yc(r.cum)}" r="2.5" fill="#e07b24"/>`).join('');

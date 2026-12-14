@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Archive Viewer - User Manual</title>
+<style>
+:root{--navy:#1f3a5f;--orange:#e07b24;--cream:#faf6ee;--line:#d9d2c3;--muted:#6b6457}
+body{margin:0;font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;color:#222;background:#fff}
+.page{max-width:860px;margin:0 auto;padding:24px 28px 60px}
+h1{color:var(--navy);font-size:26px;margin:0 0 4px}h2{color:var(--navy);font-size:19px;margin:32px 0 8px;padding-top:8px;border-top:2px solid var(--orange)}
+h3{color:var(--navy);font-size:15px;margin:18px 0 4px}.lead{color:var(--muted);margin:0 0 18px}
+nav{background:var(--cream);border:1px solid var(--line);border-radius:8px;padding:10px 16px;margin:14px 0}nav ol{margin:4px 0;padding-left:20px;columns:2}nav a{color:var(--navy)}
+ul,ol{padding-left:22px}li{margin:3px 0}code,kbd{font:13px ui-monospace,Menlo,monospace;background:#f3eee3;padding:1px 5px;border-radius:4px}
+.note{background:#fdf1e4;border-left:4px solid var(--orange);padding:8px 12px;margin:10px 0;border-radius:0 6px 6px 0}
+@media print{.page{max-width:none;padding:0 6mm}h2{break-after:avoid}nav{break-after:page}body{font-size:11pt}}
+</style></head><body><div class="page">
+<h1>Archive Viewer · User Manual</h1>
+<p class="lead">Reads and analyses the long-term archive disks of a legacy DCS on your own computer. Version 0.6.0.</p>
+
+<nav><b>Contents</b><ol>
+<li><a href="#start">Getting started</a></li><li><a href="#import">Plants and import</a></li><li><a href="#signals">Signals and charts</a></li>
+<li><a href="#nav">Navigator</a></li><li><a href="#groups">Signal groups and your own groups</a></li><li><a href="#events">Events (SOE)</a></li>
+<li><a href="#explorer">SOE Explorer</a></li><li><a href="#stats">Statistics and Pareto</a></li><li><a href="#reports">Reports</a></li>
+<li><a href="#range">Data range</a></li><li><a href="#files">Where your data lives</a></li><li><a href="#limits">Good to know</a></li>
+</ol></nav>
+
+<h2 id="start">1. Getting started</h2>
+<p>Archive Viewer runs on your computer and shows its pages in your web browser. Nothing is sent anywhere, and the program only answers requests from this computer.</p>
+<ul>
+<li>Start the program. Your browser opens the viewer. The first start also creates a small invented demo plant to practise with.</li>
+<li>The tabs at the top are Signals, Events (SOE), SOE Explorer, Statistics, Reports, Data range, Plants and import, and this Manual.</li>
+<li>The bar at the top shows the open plant and its time range. Hover over it for the number of files, values and signals.</li>
+<li>All times are in UTC, whatever time zone your computer uses.</li>
+</ul>
+<div class="note">The program only reads copies of the archive disks. It never writes to a source folder and never connects to a plant.</div>
+
+<h2 id="import">2. Plants and import</h2>
+<p>A plant is one set of decoded archive disks with its signal names. One plant is open at a time.</p>
+<ol>
+<li><b>Archive disk folder:</b> choose a copy of a disk folder (for example <code>d1001</code>) or of a single archive folder. Decoding takes about a second per archive file.</li>
+<li><b>Plant name:</b> a short name. Give every disk of the same plant the same name.</li>
+<li><b>Signal database extract (optional):</b> the folder holding <code>bpr_signal.dat</code> and <code>bpr_kennz.dat</code>. It supplies the plant designations, descriptions, units, cabinets, block types and signal groups.</li>
+</ol>
+<p>To add or refresh names only, leave step 1 empty and type the name of a plant that is already decoded. After an update, import the extract again this way to get the newest name features: signal groups, group colours and scales, and the extract summary on the Data range tab.</p>
+<p>The plant list shows every decoded plant in your data folder. Click <b>Open</b> to switch plants.</p>
+
+<h2 id="signals">3. Signals and charts</h2>
+<h3>Finding signals</h3>
+<ul>
+<li>Type in the search box: part of a plant designation, a description, a cabinet, a block type or a group name. Several words must all match.</li>
+<li>An address such as <code>207.341</code> or <code>1.1.134.1</code> (area, AP, block instance, connector) finds a signal by its address.</li>
+<li>The order menu sorts by number of values, designation, description, address (with headings per area and AP), AP or cabinet.</li>
+<li><b>Named only</b> hides signals that have no name.</li>
+<li>The list loads 400 signals at a time. Click <b>Show the next 400</b> at the end to load more, or use the <a href="#nav">Navigator</a> to browse everything.</li>
+</ul>
+<h3>Charts</h3>
+<ul>
+<li>Click up to 12 signals. Each one gets a chart, and all charts share one time axis.</li>
+<li><b>Separate</b> draws one chart per signal. <b>One chart</b> puts analog signals at the top, each on its own scale, and binary signals as labelled lanes underneath.</li>
+<li><b>Zoom:</b> turn the mouse wheel over a chart to zoom around the pointer, or press <kbd>+</kbd> and <kbd>-</kbd>.</li>
+<li><b>Move in time:</b> press the arrow keys, or choose <b>Drag pans</b> and drag the chart sideways. With <b>Drag zooms</b>, dragging across a chart zooms into that stretch.</li>
+<li>▲ and ▼ move a chart up or down. ✕ removes it.</li>
+<li><b>Full window</b> shows the whole archive again. You can also type a period into From and to.</li>
+<li>Long periods are drawn as the minimum and maximum per screen pixel, so short spikes stay visible. Zoom in to see every value.</li>
+<li>Under the charts, the raw records of the first signal show the time, value, cause, quality and the archive file each one came from.</li>
+</ul>
+
+<h2 id="nav">4. Navigator</h2>
+<p>The Navigator shows every signal of the plant as a tree, with counts at each level.</p>
+<ul>
+<li><b>By plant designation:</b> unit (the first two characters, such as <code>11</code>), then system (such as <code>11GDG</code>), then equipment (the full designation), then its signals.</li>
+<li><b>By location:</b> functional area, then AP, then cabinet, then equipment, then signals.</li>
+<li>Click an entry to open it. The trail at the top takes you back to any level.</li>
+<li>The search box narrows the tree. For example, type <code>pump</code> to see only the branches that contain pumps.</li>
+<li>At the signal level, <b>Chart these</b> draws the first 12, and <b>Save as group</b> keeps them as one of your own groups.</li>
+<li>Signals on negative AP numbers are operating-level and processor-internal signals. The extract doesn't describe them, so they appear under "No plant designation".</li>
+</ul>
+
+<h2 id="groups">5. Signal groups and your own groups</h2>
+<h3>Groups of the signal database extract</h3>
+<ul>
+<li>Under <b>Signal groups</b> are the trend and log groups defined in the extract, with how many of their members this archive holds.</li>
+<li>Open a group to list its members. <b>Chart members</b> draws the first 12 using the group's own colours and scales, where the extract has them.</li>
+<li>Searching the signal list also finds signals by the names of the groups they belong to.</li>
+</ul>
+<h3>Your own groups</h3>
+<ul>
+<li>Select signals and click <b>Save as group</b> in the chart bar. Give the group a name and an optional text, or add the signals to one of your existing groups.</li>
+<li>Your groups appear first under Signal groups. Open one to <b>Rename</b> or <b>Delete</b> it, or click ✕ next to a member to remove it.</li>
+<li>To change a group of the extract, open it and click <b>Copy to my groups</b>. The extract itself is never changed.</li>
+<li>Your groups also work as filters on the Events tab, and as signal sources on the Reports tab.</li>
+</ul>
+
+<h2 id="events">6. Events (SOE)</h2>
+<ul>
+<li>The sequence of events lists every binary state change, to the millisecond. Duplicates between archive files are removed.</li>
+<li>You can filter by words, by state (to 1, to 0), by message class (alarms, warnings, tolerance, faults, operator actions) and by quality.</li>
+<li>Click a column header to sort, and click it again to reverse the order.</li>
+<li>Drag across the strip above the list to zoom into a period. <b>Earlier</b> and <b>Later</b> page through the events.</li>
+<li><b>Timeline</b> shows the same events as state lanes. <b>CSV</b> saves the filtered list (up to 200,000 rows).</li>
+<li>Busiest minutes and Most state changes on the left lead you to likely trips, upsets and chattering signals.</li>
+</ul>
+
+<h2 id="explorer">7. SOE Explorer</h2>
+<ul>
+<li><b>Home</b> shows the events at a glance, coloured by class, with trip candidates and your saved studies.</li>
+<li>Click a period to open its timeline. There is one row per signal, with the state before the period and every change.</li>
+<li>Order the rows by designation, number of changes, first change or address, or drag a row to your own order. Group them by class, functional area, AP or cabinet.</li>
+<li>To move around, turn the mouse wheel to zoom, choose <b>Drag pans</b> to move, or use Earlier, Later, Zoom out and the overview strip at the bottom.</li>
+<li>Click a designation for its card: changes over time, class, cause, block type and place, plus a button to chart it.</li>
+<li><b>Save study</b> keeps the period, filters and row order in this browser.</li>
+</ul>
+
+<h2 id="stats">8. Statistics and Pareto</h2>
+<ul>
+<li>Counts binary state changes per signal, functional area, AP, cabinet, block type, signal group or message class.</li>
+<li>The Pareto chart shows the bars in descending order, with the cumulative share as an orange line and a dashed 80 % line. The note under the chart says how many entries cause 80 % of all changes.</li>
+<li>The table below can be sorted by any column. <b>CSV</b> saves it.</li>
+<li>Click a signal to open its card. Click an area, AP, cabinet, block type, group or class to list the signals inside it.</li>
+</ul>
+
+<h2 id="reports">9. Reports</h2>
+<p>A report is a table of values per time step, such as an hourly log, a shift report or a daily summary.</p>
+<ol>
+<li><b>Signals:</b> take the selection of the Signals tab, add a signal group (yours or one of the extract), or search for signals one by one. A report holds up to 40 signals.</li>
+<li><b>Statistic per signal:</b> for analog signals, choose the average, minimum, maximum, value at the start or value at the end of each step. For binary signals, choose the number of state changes, the time in state 1 or the state at the end.</li>
+<li><b>Period and step:</b> 1 minute, 10 or 15 minutes, 1 hour, an 8-hour shift (starting 00:00, 08:00 and 16:00 UTC) or 1 day. A report has up to 5,000 rows.</li>
+<li><b>Create report.</b> The last row gives the value for the whole period.</li>
+</ol>
+<ul>
+<li><b>Print or PDF</b> prints only the report. Choose "Save as PDF" in the print dialogue for a file. <b>CSV</b> opens in any spreadsheet.</li>
+<li><b>Save layout</b> keeps the name, signals, statistics, step and period. Saved layouts are listed on the right; click one to run it again.</li>
+</ul>
+<div class="note">The archive stores a value when it changes. A value counts until the next one arrives, so the average is weighted by time, and the minimum and maximum include the value held into the step.</div>
+
+<h2 id="range">10. Data range</h2>
+<ul>
+<li>Shows where the archive starts and ends, how long it covers, and the number of files and values.</li>
+<li>The archive files are drawn on a time axis, one lane per disk. Gaps of more than a minute without a file are marked in red.</li>
+<li>Values per day help you spot quiet or busy days.</li>
+<li><b>How the signals got their names</b> shows, per functional area, which signals are named in the extract, which are named from their block instance, and which have no name.</li>
+<li>A summary of the signal database extract lists its header, functional areas, files and row counts.</li>
+<li>The file table lists every archive file with its window, values, signals and decoder version.</li>
+</ul>
+
+<h2 id="files">11. Where your data lives</h2>
+<ul>
+<li>Decoded archives live in your data folder, which is shown on the Plants and import tab. Each plant has its own folder there.</li>
+<li>Your own groups (<code>_mygroups.json</code>) and saved report layouts (<code>_myreports.json</code>) are kept in the plant's folder. Copy them along with the plant to keep them.</li>
+<li>Saved studies of the SOE Explorer are kept in this browser.</li>
+<li>The source folders you import from are only read.</li>
+</ul>
+
+<h2 id="limits">12. Good to know</h2>
+<ul>
+<li>Archive addresses are only unique within one plant, so names are never mixed between plants.</li>
+<li>Some values are dated before the first archive window. These are the last values the system carried into each file, not a longer history.</li>
+<li>Large plants take a few seconds to open. Event pages appear once the sequence of events is ready.</li>
+<li>On a Mac, a folder in a cloud drive must be downloaded to the computer before you import it.</li>
+</ul>
+</div></body></html>

@@ -9,6 +9,13 @@ const label = (id) => { const n = names[id]; return n && n.kks ? `${n.kks} ${n.s
 const sync = uPlot.sync('tags');
 const PAL = ['#1f3a5f', '#e07b24', '#2e7d32', '#b3261e', '#6a4fa3', '#00838f', '#8d6e63', '#c2185b', '#5d7a1f', '#3b6fb6', '#a15c00', '#455a64'];
 let mode = 'sig', group = null, groupQ = '', layout = 'sep', dragMode = 'zoom';
+let shown = [], shownTotal = 0, treePath = [];
+// trend groups of the extract give each member a colour and a scale; the colour names are those of the extract
+const GCOL = { 'F-ROT': '#d32f2f', 'F-GELB': '#c9a400', 'F-ORANGE': '#e07b24', 'F-BLAU': '#1e66d0', 'F-DUNKELBLAU': '#1f3a5f', 'F-HELLBLAU': '#4fa3d9',
+  'F-HELLGRUEN': '#43a047', 'F-GRUEN': '#2e7d32', 'F-MF_LUFT': '#5b7fa6', 'F-MF_WASSER': '#2e7d32', 'F-MF_WASSER1': '#66a832', 'F-MF_DAMPF': '#b3261e',
+  'F-MF_GASE': '#c9a400', 'F-MF_FLUESSIGK': '#8d6e63', 'F-MF_LAUGEN': '#6a4fa3', 'F-MF_SAEUREN': '#e07b24' };
+const colourOf = {}, scaleOf = {};
+const colour = (tag, i) => colourOf[tag] || PAL[i % PAL.length];
 const cur = () => range || [info.from, info.to];
 
 // ---- sidebar: signals (sorted, with group headers) or signal groups of the database extract ----
@@ -17,7 +24,8 @@ function tagRow([fb, ap, inst, ea, k0, fbt, st, n, lo, hi, kks, sig, descr, unit
   const place = cabinet ? ` · ${esc(cabinet)}${slot ? ` ${esc(slot)}` : ''}` : '';
   const title = kks ? `<b>${esc(kks)} ${esc(sig || '')}</b><span class="d">${esc(descr || '')}</span><span class="a">${id}${place}</span>` : `<b>${id}</b><span class="d">no name in the signal database extract</span><span class="a">${place.slice(3)}</span>`;
   const span = st === -3 ? `binary${cls && cls !== 'S' ? ` · class ${esc(cls)}` : ''}${rng ? ` · 1 = ${esc(rng)}` : ''}` : `${(+lo).toPrecision(4)} … ${(+hi).toPrecision(4)} ${esc(unit || '')}`;
-  return `<div class="tag${sel.includes(id) ? ' sel' : ''}" data-id="${id}"><div>${title}</div><small>${n.toLocaleString()} values<br>${span}</small></div>`;
+  const rm = mode === 'grp' && group && group.own ? `<button class="alt rmm" data-rmm="${id}" title="Remove from this group">✕</button>` : '';
+  return `<div class="tag${sel.includes(id) ? ' sel' : ''}" data-id="${id}"><div>${title}</div><small>${n.toLocaleString()} values<br>${span}${rm}</small></div>`;
 }
 function withHeaders(rows, sort) {
   let h1 = null, h2 = null, html = '';
@@ -35,34 +43,118 @@ function withHeaders(rows, sort) {
   }
   return html;
 }
-async function loadTags() {
+async function loadTags(more) {
   $('gbar').classList.toggle('hidden', !(mode === 'grp' && group));
-  $('sort').classList.toggle('hidden', mode === 'grp' && !group);
+  $('sort').classList.toggle('hidden', (mode === 'grp' && !group) || mode === 'nav');
   $('namedl').classList.toggle('hidden', mode === 'grp');
+  $('nbar').classList.toggle('hidden', mode !== 'nav');
+  if (!more) $('tags').scrollTop = 0;
+  if (mode === 'nav') return loadTree();
   if (mode === 'grp' && !group) return loadGroups();
   const sort = $('sort').value;
   const g = mode === 'grp' ? `&group=${group.gid}` : '';
-  const [j] = await get(`/api/tags?q=${encodeURIComponent($('q').value)}&sort=${sort}&named=${$('named').checked && !g ? 1 : 0}${g}&limit=${g ? 1000 : 400}`);
-  if (g) $('gname').innerHTML = `<b>${esc(group.name)}</b> ${esc(group.text || '')}`;
-  $('count').textContent = g ? `${j.total.toLocaleString()} signals of this group found in the archive${j.total > j.rows.length ? `, showing ${j.rows.length}` : ''}`
-    : `${j.total.toLocaleString()} tags match${j.total > j.rows.length ? `, showing ${j.rows.length}` : ''}`;
-  $('tags').innerHTML = withHeaders(j.rows, g ? 'none' : sort) || '<div class="empty">No signal matches.</div>';
-  $('tags').dataset.ids = j.rows.map((r) => r.slice(0, 4).join('.')).join(',');
+  const off = more ? shown.length : 0;
+  const [j] = await get(`/api/tags?q=${encodeURIComponent($('q').value)}&sort=${sort}&named=${$('named').checked && !g ? 1 : 0}${g}&limit=${g ? 1000 : 400}&offset=${off}`);
+  shown = more ? [...shown, ...j.rows] : j.rows; shownTotal = j.total;
+  if (g) {
+    $('gname').innerHTML = `<b>${esc(group.name)}</b> ${esc(group.text || '')}${group.own ? ' <span class="hint">· your group</span>' : ''}`;
+    $('gedit').classList.toggle('hidden', !group.own); $('gdel').classList.toggle('hidden', !group.own); $('gcopy').classList.toggle('hidden', !!group.own);
+  }
+  $('count').textContent = g ? `${j.total.toLocaleString()} signals of this group found in the archive${j.total > shown.length ? `, showing ${shown.length}` : ''}`
+    : `${j.total.toLocaleString()} tags match${j.total > shown.length ? `, showing 1 – ${shown.length.toLocaleString()}` : ''}`;
+  const rest = j.total - shown.length;
+  $('tags').innerHTML = (withHeaders(shown, g ? 'none' : sort) || '<div class="empty">No signal matches.</div>')
+    + (rest > 0 ? `<div class="morebar"><button class="alt" id="more">Show the next ${Math.min(rest, 400).toLocaleString()}</button><span class="hint">${rest.toLocaleString()} more. The Navigator shows all signals as a tree.</span></div>` : '');
+  if ($('more')) $('more').onclick = () => { const y = $('tags').scrollTop; loadTags(true).then(() => { $('tags').scrollTop = y; }); };
+  $('tags').dataset.ids = shown.map((r) => r.slice(0, 4).join('.')).join(',');
+}
+// ---- navigator: all signals as a tree, by plant designation or by location; the search words narrow it ----
+const LEVEL = { kks: ['Unit', 'System', 'Equipment'], place: ['Functional area', 'AP', 'Cabinet', 'Equipment'] };
+const PLURAL = { Unit: 'units', System: 'systems', Equipment: 'equipment', 'Functional area': 'functional areas', AP: 'APs', Cabinet: 'cabinets' };
+const nodeName = (by, depth, key, area) => {
+  if (by === 'place' && depth === 0) return `Area ${key}${area ? ` · ${area}` : ''}`;
+  if (by === 'place' && depth === 1) return Number(key) < 0 ? `Operating level ${key}` : `AP ${key}`;
+  if (key === '') return by === 'place' && depth === 2 ? 'No cabinet in the extract' : 'No plant designation';
+  return key;
+};
+async function loadTree() {
+  const by = $('treeby').value;
+  const [j] = await get(`/api/tree?by=${by}&path=${encodeURIComponent(JSON.stringify(treePath))}&q=${encodeURIComponent($('q').value)}&named=${$('named').checked ? 1 : 0}`);
+  const crumbs = [`<a data-depth="0">${by === 'kks' ? 'All plant designations' : 'All locations'}</a>`, ...treePath.map((k, i) => `<a data-depth="${i + 1}">${esc(nodeName(by, i, k, ''))}</a>`)];
+  $('crumbs').innerHTML = crumbs.join(' › ');
+  if (j.level === 'signals') {
+    shown = j.rows;
+    $('count').textContent = `${j.rows.length.toLocaleString()} signal${j.rows.length === 1 ? '' : 's'}`;
+    $('tags').innerHTML = j.rows.map(tagRow).join('') || '<div class="empty">No signal here.</div>';
+    $('tags').dataset.ids = j.rows.map((r) => r.slice(0, 4).join('.')).join(',');
+    $('nleaf').classList.remove('hidden');
+    return;
+  }
+  $('nleaf').classList.add('hidden');
+  const lv = LEVEL[by][treePath.length], nx = LEVEL[by][treePath.length + 1];
+  const tot = j.rows.reduce((x, r) => x + r.n, 0);
+  $('count').textContent = `${j.rows.length.toLocaleString()} ${j.rows.length === 1 ? lv.toLowerCase() : PLURAL[lv]} · ${tot.toLocaleString()} signals. Click to open.`;
+  $('tags').innerHTML = j.rows.map((r) => `<div class="tag node" data-key="${esc(r.key)}"><div><b>${esc(nodeName(by, treePath.length, r.key, r.area))}</b><span class="d">${esc(r.descr || (r.key === '' && by === 'kks' ? 'negative AP numbers' : ''))}</span></div><small>${r.n.toLocaleString()} signal${r.n === 1 ? '' : 's'}${nx ? `<br>${r.sub.toLocaleString()} ${r.sub === 1 ? nx.toLowerCase() : PLURAL[nx]}` : ''}</small></div>`).join('') || '<div class="empty">Nothing matches.</div>';
 }
 async function loadGroups() {
   const [j] = await get(`/api/groups?q=${encodeURIComponent($('q').value)}`);
-  $('count').textContent = j.total ? `${j.rows.length.toLocaleString()} of ${j.total.toLocaleString()} signal groups of the database extract` : 'The signal database extract of this plant has no signal groups (BdmGruppen.unl or bpr_gruppen.dat). Import it again with 0.5.0 to read them.';
-  $('tags').innerHTML = j.rows.map(([gid, kks, sig, text, n, found]) => `<div class="tag grp" data-gid="${gid}" data-name="${esc(`${kks || ''} ${sig || ''}`.trim())}" data-text="${esc(text || '')}"><div><b>${esc(kks || '')} ${esc(sig || '')}</b><span class="d">${esc(text || '')}</span></div><small>${found.toLocaleString()} of ${n.toLocaleString()}<br>in archive</small></div>`).join('');
+  const ext = j.rows.length - (j.mine || 0);
+  $('count').textContent = `${j.mine ? `${j.mine} of your own group${j.mine === 1 ? '' : 's'} · ` : ''}${j.total ? `${ext.toLocaleString()} of ${j.total.toLocaleString()} signal groups of the database extract` : 'no groups in the database extract (import it again with 0.5.0 or later to read them)'}`;
+  let html = '', head = null;
+  for (const [gid, kks, sig, text, n, found, own] of j.rows) {
+    const h = own ? 'Your groups' : 'Groups of the database extract';
+    if (h !== head) { head = h; html += `<div class="gh1">${h}</div>`; }
+    html += `<div class="tag grp" data-gid="${gid}" data-own="${own ? 1 : ''}" data-name="${esc(`${kks || ''} ${sig || ''}`.trim())}" data-text="${esc(text || '')}"><div><b>${esc(kks || '')} ${esc(sig || '')}</b><span class="d">${esc(text || '')}</span></div><small>${found.toLocaleString()} of ${n.toLocaleString()}<br>in archive</small></div>`;
+  }
+  $('tags').innerHTML = html || '<div class="empty">No group matches.</div>';
 }
-const setMode = (m) => {
+const setMode = (m, noLoad) => { // noLoad: the caller loads the list itself (no race between two loads)
   if (m === mode) return; mode = m; group = null;
-  $('mSig').classList.toggle('on', m === 'sig'); $('mGrp').classList.toggle('on', m === 'grp');
-  $('q').value = ''; $('q').placeholder = m === 'grp' ? 'Search group name or text' : 'Search plant designation, description, cabinet, block type or group name, or address 207.341';
-  loadTags();
+  $('mSig').classList.toggle('on', m === 'sig'); $('mGrp').classList.toggle('on', m === 'grp'); $('mNav').classList.toggle('on', m === 'nav');
+  $('q').value = ''; $('q').placeholder = m === 'grp' ? 'Search group name or text' : m === 'nav' ? 'Narrow the tree' : 'Search name, text or address';
+  if (!noLoad) loadTags();
 };
-$('mSig').onclick = () => setMode('sig'); $('mGrp').onclick = () => setMode('grp');
+$('mSig').onclick = () => setMode('sig'); $('mGrp').onclick = () => setMode('grp'); $('mNav').onclick = () => setMode('nav');
+$('treeby').onchange = () => { treePath = []; loadTags(); };
+$('crumbs').onclick = (e) => { const a = e.target.closest('a[data-depth]'); if (!a) return; treePath = treePath.slice(0, Number(a.dataset.depth)); loadTags(); };
+$('nchart').onclick = () => { sel = ($('tags').dataset.ids || '').split(',').filter(Boolean).slice(0, MAXSEL); loadTags(); draw(); };
+$('nsave').onclick = () => groupDialog(($('tags').dataset.ids || '').split(',').filter(Boolean), `${treePath.at(-1) || ''}`);
 $('gback').onclick = () => { group = null; $('q').value = groupQ; $('q').placeholder = 'Search group name or text'; loadTags(); };
-$('gchart').onclick = () => { const ids = ($('tags').dataset.ids || '').split(',').filter(Boolean); sel = ids.slice(0, MAXSEL); loadTags(); draw(); };
+$('gchart').onclick = async () => {
+  const ids = ($('tags').dataset.ids || '').split(',').filter(Boolean); sel = ids.slice(0, MAXSEL);
+  if (!group.own) { // colours and scales of the trend group, where the extract has them
+    const [g] = await get(`/api/group?gid=${group.gid}`);
+    for (const m of g.members) { if (GCOL[m.col]) colourOf[m.id] = GCOL[m.col]; if (m.hi > m.lo) scaleOf[m.id] = [m.lo, m.hi]; }
+  }
+  loadTags(); draw();
+};
+// ---- your own groups: save a selection, add to a group, rename, remove members, delete, copy a group of the extract ----
+const postJ = async (u, body) => { const r = await fetch(u, { method: 'POST', headers: { 'x-av': '1', 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
+async function groupDialog(ids, name, text, edit) {
+  if (!ids.length) return alert('Select signals first.');
+  const [mine] = await get('/api/mygroups');
+  const d = $('gdlg'); d.classList.remove('hidden');
+  d.innerHTML = `<b>${edit ? 'Rename your group' : `Save ${ids.length} signal${ids.length === 1 ? '' : 's'} as a group`}</b>
+    <label>Name <input id="gdn" maxlength="80" value="${esc(name || '')}"></label><label>Text <input id="gdt" maxlength="200" value="${esc(text || '')}"></label>
+    ${!edit && mine.rows.length ? `<label>or add them to <select id="gda"><option value="">a new group</option>${mine.rows.map((g) => `<option value="${esc(g.id)}">${esc(g.name)} (${g.members.length})</option>`).join('')}</select></label>` : ''}
+    <span><button id="gdok">Save</button> <button class="alt" id="gdx">Cancel</button></span><span class="hint" id="gdm"></span>`;
+  $('gdn').focus();
+  $('gdx').onclick = () => d.classList.add('hidden');
+  $('gdok').onclick = async () => {
+    try {
+      const to = $('gda') && $('gda').value, old = to ? mine.rows.find((g) => g.id === to) : edit;
+      const members = old && !edit ? [...old.members, ...ids.filter((x) => !old.members.includes(x))] : ids;
+      const g = await postJ('/api/mygroups', { id: old ? old.id : undefined, name: to ? old.name : $('gdn').value, text: to ? old.text : $('gdt').value, members });
+      d.classList.add('hidden');
+      setMode('grp', true); group = { gid: g.id, name: g.name, text: g.text, own: true }; $('q').value = ''; loadTags();
+    } catch (e) { $('gdm').textContent = e.message; }
+  };
+}
+$('savegrp').onclick = () => groupDialog(sel, '');
+$('gcopy').onclick = async () => { const ids = ($('tags').dataset.ids || '').split(',').filter(Boolean); groupDialog(ids, `${group.name} (copy)`, group.text); };
+$('gedit').onclick = async () => { const [m] = await get('/api/mygroups'); const g = m.rows.find((x) => x.id === group.gid); if (g) groupDialog(g.members, g.name, g.text, g); };
+$('gdel').onclick = async () => { if (!confirm(`Delete your group "${group.name}"? The archive is not touched.`)) return; await postJ(`/api/mygroups/delete?id=${group.gid}`); group = null; loadTags(); };
 
 // ---- charts ----
 let seq = 0, refetch;
@@ -110,11 +202,12 @@ async function draw() {
   if (layout === 'one') drawOne(res, box, w, xr);
   else res.forEach(({ tag, s, nm, bin }, i) => {
     const div = document.createElement('div'); div.className = 'chart';
-    div.innerHTML = `<h3>${tools(tag, i)}<i style="background:${PAL[i % PAL.length]}"></i>${esc(label(tag))} <span>${esc(nm.descr || '')}${nm.unit && !bin ? ` [${esc(nm.unit)}]` : ''}${bin ? ` · binary${nm.range ? `, 1 = ${esc(nm.range)}` : ''}` : ''} · ${tag} · ${s.n.toLocaleString()} values in window${s.mode === 'minmax' ? `, min/max per ${Math.round(s.bucketMs / 1000)} s` : ''}</span></h3>`;
+    div.innerHTML = `<h3>${tools(tag, i)}<i style="background:${colour(tag, i)}"></i>${esc(label(tag))} <span>${esc(nm.descr || '')}${nm.unit && !bin ? ` [${esc(nm.unit)}]` : ''}${bin ? ` · binary${nm.range ? `, 1 = ${esc(nm.range)}` : ''}` : ''} · ${tag} · ${s.n.toLocaleString()} values in window${s.mode === 'minmax' ? `, min/max per ${Math.round(s.bucketMs / 1000)} s` : ''}</span></h3>`;
     box.appendChild(div);
     const p = new uPlot({ ...common(w, bin ? 110 : 190),
-      scales: { x: xr, y: { range: bin ? () => [-0.15, 1.15] : (u, lo, hi) => { const pad = hi > lo ? (hi - lo) * 0.08 : Math.max(Math.abs(hi) * 0.01, 0.01); return [lo - pad, hi + pad]; } } },
-      series: [{ value: (u, v) => v == null ? '' : fmt(v * 1000) }, { label: label(tag), stroke: PAL[i % PAL.length], width: 1, paths: uPlot.paths.stepped({ align: 1 }) }],
+      scales: { x: xr, y: { range: bin ? () => [-0.15, 1.15] : (u, lo, hi) => { if (scaleOf[tag]) { lo = Math.min(lo, scaleOf[tag][0]); hi = Math.max(hi, scaleOf[tag][1]); }
+        const pad = hi > lo ? (hi - lo) * (scaleOf[tag] ? 0.02 : 0.08) : Math.max(Math.abs(hi) * 0.01, 0.01); return [lo - pad, hi + pad]; } } },
+      series: [{ value: (u, v) => v == null ? '' : fmt(v * 1000) }, { label: label(tag), stroke: colour(tag, i), width: 1, paths: uPlot.paths.stepped({ align: 1 }) }],
       axes: [{}, bin ? { size: 70, splits: () => [0, 1], values: (u, v) => v.map((x) => (x === 1 && nm.range ? nm.range.slice(0, 9) : String(x))) } : { size: 70 }],
     }, [s.t.map((t) => t / 1000), s.v], div);
     plots.push(p); attach(p);
@@ -132,20 +225,21 @@ function drawOne(res, box, w, xr) {
   const an = res.filter((r) => !r.bin), bi = res.filter((r) => r.bin), nb = bi.length;
   const aLo = nb ? 0.34 : 0.03, aHi = 0.98, bHi = an.length ? 0.29 : 0.97;
   const head = document.createElement('div'); head.className = 'chart';
-  head.innerHTML = `<div class="olist">${res.map(({ tag, nm, bin }, i) => `<div>${tools(tag, i)}<i style="background:${PAL[i % PAL.length]}"></i><b>${esc(label(tag))}</b> <span>${esc(nm.descr || '')}${bin ? ' · binary' : nm.unit ? ` [${esc(nm.unit)}]` : ''}</span></div>`).join('')}</div>`;
+  head.innerHTML = `<div class="olist">${res.map(({ tag, nm, bin }, i) => `<div>${tools(tag, i)}<i style="background:${colour(tag, i)}"></i><b>${esc(label(tag))}</b> <span>${esc(nm.descr || '')}${bin ? ' · binary' : nm.unit ? ` [${esc(nm.unit)}]` : ''}</span></div>`).join('')}</div>`;
   box.appendChild(head);
   const scales = { x: xr }, series = [{ value: (u, v) => v == null ? '' : fmt(v * 1000) }], axes = [{}];
   const lane = new Map(); bi.forEach((r, i) => lane.set(r.tag, (nb - 1 - i) * 1.3));
   let ai = 0;
   res.forEach((r, i) => {
-    const col = PAL[i % PAL.length];
+    const col = colour(r.tag, i);
     if (r.bin) {
       const off = lane.get(r.tag);
       series.push({ label: label(r.tag), stroke: col, width: 1.4, scale: 'b', spanGaps: true, paths: uPlot.paths.stepped({ align: 1 }), value: (u, v) => (v == null ? '' : String(Math.round(v - off))) });
       return;
     }
     const v = r.s.v.filter((x) => x != null); let lo = Math.min(...v), hi = Math.max(...v);
-    if (!v.length) { lo = 0; hi = 1; } if (hi === lo) { const d = Math.abs(lo) * 0.02 || 1; lo -= d; hi += d; }
+    if (!v.length) { lo = 0; hi = 1; }
+    if (scaleOf[r.tag]) { lo = Math.min(lo, scaleOf[r.tag][0]); hi = Math.max(hi, scaleOf[r.tag][1]); } if (hi === lo) { const d = Math.abs(lo) * 0.02 || 1; lo -= d; hi += d; }
     const S = (hi - lo) / (aHi - aLo), mn = lo - aLo * S, k = `a${ai}`;
     scales[k] = { range: () => [mn, mn + S] };
     series.push({ label: label(r.tag), stroke: col, width: 1.25, scale: k, spanGaps: true, paths: uPlot.paths.stepped({ align: 1 }) });
@@ -174,9 +268,14 @@ $('charts').onclick = (e) => {
   if (b.dataset.rm) { sel = sel.filter((x) => x !== b.dataset.rm); loadTags(); draw(); return; }
   if (b.dataset.mv) { const i = sel.indexOf(b.dataset.id), j = i + Number(b.dataset.mv); if (j < 0 || j >= sel.length) return; [sel[i], sel[j]] = [sel[j], sel[i]]; draw(); }
 };
-$('tags').onclick = (e) => {
+$('tags').onclick = async (e) => {
+  const rmm = e.target.closest('[data-rmm]');
+  if (rmm) { e.stopPropagation(); const [m] = await get('/api/mygroups'); const g = m.rows.find((x) => x.id === group.gid); if (!g) return;
+    await postJ('/api/mygroups', { ...g, members: g.members.filter((x) => x !== rmm.dataset.rmm) }); loadTags(); return; }
+  const nd = e.target.closest('.node');
+  if (nd) { treePath = [...treePath, nd.dataset.key]; loadTags(); $('tags').scrollTop = 0; return; }
   const g = e.target.closest('.grp');
-  if (g) { groupQ = $('q').value; group = { gid: g.dataset.gid, name: g.dataset.name, text: g.dataset.text }; $('q').value = ''; $('q').placeholder = 'Filter the members of this group'; loadTags(); return; }
+  if (g) { groupQ = $('q').value; group = { gid: g.dataset.gid, name: g.dataset.name, text: g.dataset.text, own: !!g.dataset.own }; $('q').value = ''; $('q').placeholder = 'Filter the members of this group'; loadTags(); return; }
   const t = e.target.closest('.tag'); if (!t) return;
   const id = t.dataset.id;
   sel = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id].slice(-MAXSEL);
@@ -203,11 +302,13 @@ window.onresize = () => { clearTimeout(deb); deb = setTimeout(draw, 300); };
   [info] = await get('/api/info');
   if (!info.plant) { // nothing decoded yet: only the import tab
     $('info').textContent = 'no plant yet: import an archive';
-    for (const id of ['tabSig', 'tabEv', 'tabEx', 'tabSt']) $(id).disabled = true;
+    for (const id of ['tabSig', 'tabEv', 'tabEx', 'tabSt', 'tabRe', 'tabRg']) $(id).disabled = true;
     return window.av.showImport();
   }
   if (new URLSearchParams(location.search).get('view') === 'import') setTimeout(() => window.av.showImport());
-  $('info').textContent = `${info.plant} · ${info.files} archive file(s) · ${info.rows.toLocaleString()} values · ${info.tags.toLocaleString()} tags, ${info.named.toLocaleString()} named · ${info.events == null ? 'binary events being prepared' : `${info.events.toLocaleString()} binary events`} · ${fmt(info.from)} – ${fmt(info.to)} UTC`;
+  const d0 = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+  $('info').textContent = `${info.plant} · ${d0(info.from)} – ${d0(info.to)} UTC`;
+  $('info').title = `${info.plant} · ${info.files} archive file(s) · ${info.rows.toLocaleString()} values · ${info.tags.toLocaleString()} tags, ${info.named.toLocaleString()} named · ${info.events == null ? 'binary events being prepared' : `${info.events.toLocaleString()} binary events`} · ${fmt(info.from)} – ${fmt(info.to)} UTC`;
   window.dispatchEvent(new Event('av-info'));
   await loadTags();
   const ps = new URLSearchParams(location.search);
@@ -215,7 +316,7 @@ window.onresize = () => { clearTimeout(deb); deb = setTimeout(draw, 300); };
   const pre = ps.get('tags'); if (pre) { sel = pre.split(',').slice(0, MAXSEL); loadTags(); draw(); }
 })();
 // used by the event list, the explorer and the statistics: chart signals around a moment
-window.av = { get info() { return info; }, fmt, get, esc,
+window.av = { get info() { return info; }, fmt, get, esc, postJ, get selection() { return [...sel]; }, names, label,
   openTag(id, from, to) { if (!sel.includes(id)) sel = [...sel, id].slice(-MAXSEL); range = [from, to]; loadTags(); draw(); },
   openTags(ids, from, to) { sel = ids.slice(0, MAXSEL); range = from ? [from, to] : null; loadTags(); draw(); },
-  setMode, openGroup(gid, name, text) { setMode('grp'); group = { gid, name, text }; loadTags(); } };
+  setMode, openGroup(gid, name, text) { setMode('grp', true); group = { gid, name, text }; loadTags(); } };

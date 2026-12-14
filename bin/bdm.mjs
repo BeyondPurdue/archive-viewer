@@ -88,7 +88,9 @@ for (const [gf, mf] of [['bpr_gruppen.dat', 'bpr_gru_sig.dat'], ['BdmGruppen.unl
   for (const f of read(mf)) {
     const [gid, p, ap, inst, ea] = [f[0], f[2], f[3], f[4], f[5]].map((x) => parseInt(x, 10));
     if ([gid, ap, inst, ea].some(Number.isNaN)) continue;
-    members.push({ gid, pos: p > 0 ? p : ++pos, ap, inst, ea });
+    // trend groups also hold the scale and the colour of each member (bpr_gru_sig: low, high, colour such as F-ROT)
+    const lo = parseFloat(f[6]), hi = parseFloat(f[7]), col = String(f[8] || '').trim();
+    members.push({ gid, pos: p > 0 ? p : ++pos, ap, inst, ea, lo: hi > lo ? lo : null, hi: hi > lo ? hi : null, col });
   }
 }
 if (groups.length) {
@@ -96,11 +98,26 @@ if (groups.length) {
   const ag = await con.createAppender('g');
   for (const x of groups) { ag.appendInteger(x.gid); for (const v of [x.kks, x.sig, x.text, x.file]) ag.appendVarchar(v); ag.endRow(); }
   ag.closeSync();
-  await con.run('CREATE TABLE gm (gid INTEGER, pos INTEGER, ap SMALLINT, inst SMALLINT, ea SMALLINT)');
+  await con.run('CREATE TABLE gm (gid INTEGER, pos INTEGER, ap SMALLINT, inst SMALLINT, ea SMALLINT, lo DOUBLE, hi DOUBLE, col VARCHAR)');
   const am = await con.createAppender('gm');
-  for (const x of members) { am.appendInteger(x.gid); am.appendInteger(x.pos); for (const v of [x.ap, x.inst, x.ea]) am.appendSmallInt(v); am.endRow(); }
+  for (const x of members) {
+    am.appendInteger(x.gid); am.appendInteger(x.pos); for (const v of [x.ap, x.inst, x.ea]) am.appendSmallInt(v);
+    for (const v of [x.lo, x.hi]) (v == null ? am.appendNull() : am.appendDouble(v)); am.appendVarchar(x.col); am.endRow();
+  }
   am.closeSync();
-  await con.run(`COPY (SELECT g.gid, g.kks, g.sig, g.text, g.file, m.pos, m.ap, m.inst, m.ea FROM g LEFT JOIN gm m USING (gid) ORDER BY g.gid, m.pos)
+  await con.run(`COPY (SELECT g.gid, g.kks, g.sig, g.text, g.file, m.pos, m.ap, m.inst, m.ea, m.lo, m.hi, m.col FROM g LEFT JOIN gm m USING (gid) ORDER BY g.gid, m.pos)
     TO ${lit(path.join(dir2, '_groups.parquet'))} (FORMAT parquet)`);
 }
 console.log(`${groups.length} signal groups with ${members.length} members -> ${dir2}`);
+
+// A summary of the extract for the data range page: header, tables with their row counts, functional areas.
+const head = read('bpr_kopfdaten.dat')[0] || read('bpr_kopfdaten')[0] || [];
+const tables = fs.readdirSync(dir).filter((f) => /\.(dat|unl)$/i.test(f)).sort().map((f) => ({ file: f, rows: read(f).length }));
+const summary = { imported: new Date().toISOString(), folder: path.basename(path.resolve(dir)),
+  header: head.map((x) => String(x).trim()).filter(Boolean), tables,
+  areas: [...area.entries()].sort((a, b) => a[0] - b[0]).map(([fb, name]) => ({ fb, name })),
+  names: rows.size, withDescription: [...rows.values()].filter((r) => r.descr).length, blocks: blocks.size,
+  cabinets: new Set([...blocks.values()].map((b) => b.cab).filter(Boolean)).size, blockTypes: typeName.size, connectors: conns.size,
+  groups: groups.length, groupMembers: members.length };
+fs.writeFileSync(path.join(dir2, '_extract.json'), JSON.stringify(summary, null, 1));
+console.log(`extract summary -> ${path.join(dir2, '_extract.json')}`);

@@ -85,8 +85,26 @@ header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;mi
 #stable th{cursor:pointer;white-space:nowrap}#stable th.on{color:var(--orange)}#stable td.n{text-align:right}#stable tr:hover td{background:#fbf3e7;cursor:pointer}#stable td.l{color:var(--navy);font-weight:600}
 th.srt{cursor:pointer;white-space:nowrap}th.srt:hover{color:var(--orange)}th.srt.on{color:var(--orange)}
 #xsvg svg .sh{font:11px system-ui;fill:var(--navy);cursor:pointer;text-decoration:underline}#xsvg svg .sh.on{fill:var(--orange);font-weight:700;text-decoration:none}#xsvg .lab{cursor:grab}
+
+#nbar{width:100%;display:flex;flex-direction:column;gap:6px}#nbar select{width:100%}#crumbs{font-size:12px;color:var(--muted)}#crumbs a{color:var(--navy);cursor:pointer;text-decoration:underline}#crumbs a:last-child{text-decoration:none;font-weight:600}
+#nleaf button,#gbar button{padding:3px 8px;font-size:12px}.tag.node b{font-size:13px}.morebar{padding:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.rmm{padding:0 6px!important;font-size:11px!important;margin-top:3px}
+#gdlg{background:#fff;border:1px solid var(--orange);border-radius:8px;padding:8px 12px;margin-bottom:8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px}#gdlg input,#gdlg select{padding:5px 8px;border:1px solid var(--line);border-radius:6px;font:inherit}
+#remain,#rgmain{background:var(--cream)}.rewrap{max-width:1300px}.recols{display:flex;gap:18px;flex-wrap:wrap;margin:8px 0}.recols>div{flex:1;min-width:320px}.recols h4{margin:4px 0 6px;font-size:12px;color:var(--navy);text-transform:uppercase;letter-spacing:.04em}
+#recfg input,#recfg select{padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit}.rrow{display:flex;gap:8px;align-items:center;margin:4px 0;font-size:13px}.rrow input,.rrow select{flex:1}
+#rlist .it{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid #f0ebe0;font-size:12px}#rlist .it b{font-family:ui-monospace,Menlo,monospace;color:var(--navy)}#rlist .it span{color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#rlist select{padding:2px 4px!important;font-size:12px!important}#rlist button{padding:0 6px;font-size:11px}
+#rhits{position:absolute;left:0;right:0;top:100%;background:#fff;border:1px solid var(--line);border-radius:6px;z-index:3;max-height:260px;overflow:auto;box-shadow:0 4px 12px rgba(0,0,0,.12)}#rhits div{padding:5px 8px;cursor:pointer;font-size:12px;border-bottom:1px solid #f3eee3}#rhits div:hover{background:#fbf3e7}#rhits b{font-family:ui-monospace,Menlo,monospace;color:var(--navy)}#rhits span{color:var(--muted)}
+#rsaved .it{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid #f0ebe0;font-size:13px}#rsaved a{color:var(--navy);cursor:pointer;text-decoration:underline;flex:1}#rsaved button{padding:0 6px;font-size:11px}
+#rout .rhead{margin:6px 0}#rout h2{margin:0;font-size:17px;color:var(--navy)}#rout table{font-size:12px}#rout td.n{text-align:right}#rout td:first-child{white-space:nowrap}#rout th{vertical-align:bottom;font-size:11px;line-height:1.25}#rout th b{font-family:ui-monospace,Menlo,monospace}#rout tr.tot td{border-top:2px solid var(--navy);font-weight:600}#rout .wrap{overflow:auto;max-height:calc(100vh - 380px);background:#fff;border:1px solid var(--line);border-radius:8px}
+.rgwrap{max-width:1300px}.rgk{display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 12px}.rgk>div{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-width:150px}.rgk b{display:block;font-size:20px;color:var(--navy)}.rgk span{color:var(--muted);font-size:12px}
+#rgtl,#rgday{background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:6px}#rgtl svg text,#rgday svg text{font:11px system-ui;fill:#555}.rgtab{max-height:360px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:8px}.rgtab td.n{text-align:right}.rgtab th:not(:first-child){text-align:right}.rgtab.tall{max-height:640px}
+.rgcols{display:flex;gap:16px;flex-wrap:wrap}.rgcols>div{flex:1;min-width:360px}
+#mamain{padding:0}#maframe{border:0;width:100%;height:100%;display:block;background:#fff}
+@media print{header,aside,.noprint,#tabs{display:none!important}body{display:block;height:auto;background:#fff}main{display:block}section{overflow:visible;padding:0}#rout .wrap{max-height:none;overflow:visible;border:0}#rout table{font-size:9.5px}#rout th{position:static}.rprintfoot{display:block!important}}
+#rgmain .rgh{margin:18px 0 6px;font-size:14px;color:var(--navy)}
+.rprintfoot{display:none;color:#888;font-size:8px;margin-top:8px}
 </style></head><body>
-<header><h1>Archive Viewer</h1><span id="info">loading</span><span class="tabs"><button class="on" id="tabSig">Signals</button><button id="tabEv">Events (SOE)</button><button id="tabEx">SOE Explorer</button><button id="tabSt">Statistics</button><button id="tabIm">Plants and import</button></span><span style="margin-left:auto">lab prototype, read-only, times in UTC</span></header>
+<header><h1 title="Reads decoded copies of archive disks; the sources are never changed. All times in UTC.">Archive Viewer</h1><span id="info">loading</span><span class="tabs"><button class="on" id="tabSig">Signals</button><button id="tabEv">Events (SOE)</button><button id="tabEx">SOE Explorer</button><button id="tabSt">Statistics</button><button id="tabRe">Reports</button><button id="tabRg">Data range</button><button id="tabIm">Plants and import</button><button id="tabMa">Manual</button></span></header>
 <main>
 <aside id="evside" class="hidden">
   <h4>Busiest minutes</h4><div class="hint" style="padding:0 10px 4px">Most binary signals changing within one minute. Often trips or upsets; check them.</div><div id="bursts"></div>
@@ -138,26 +156,51 @@ th.srt{cursor:pointer;white-space:nowrap}th.srt:hover{color:var(--orange)}th.srt
   </div>
 </section>
 <section id="stmain" class="hidden">
-  <div class="bar"><input id="sq" placeholder="Filter: designation, description, cabinet, block type, group name or address" autocomplete="off" style="flex:1;min-width:240px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;font:inherit">
+  <div class="bar"><input id="sq" placeholder="Filter: name, text, cabinet or block" title="Designation, description, cabinet, block type, group name or address" autocomplete="off" style="flex:1;min-width:240px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;font:inherit">
   <label class="hint">Per <select id="sby"><option value="signal">signal</option><option value="area">functional area</option><option value="ap">automation processor</option><option value="cabinet">cabinet</option><option value="block">block type</option><option value="group">signal group</option><option value="cls">message class</option></select></label>
   <select id="scls" title="Message class of the signal"><option value="">All classes</option><option value="2">Alarms (A)</option><option value="6">Alarms and warnings (A, W)</option><option value="14">A, W and tolerance (T)</option><option value="49504">Faults (L, F, I, Ü, G)</option><option value="512">Operator actions (P)</option></select>
   <label class="hint">From <input type="datetime-local" id="sfrom" step="1"></label><label class="hint">to <input type="datetime-local" id="sto" step="1"></label><button class="alt" id="sapply">Show</button><button class="alt" id="sfull">Whole archive</button><button class="alt" id="scsv">CSV</button><span class="hint" id="scount"></span></div>
   <div id="spareto"></div><div class="hint" id="sparh"></div>
   <div id="stable"></div>
 </section>
+<section id="remain" class="hidden">
+  <div class="rewrap">
+  <div class="imcard noprint" id="recfg">
+    <div class="bar"><h3 style="margin:0">Report</h3><input id="rname" placeholder="Report name, for example Shift log unit 11" maxlength="80" style="flex:1;min-width:240px"><button id="rgo">Create report</button><button class="alt" id="rsave">Save layout</button><button class="alt" id="rcsv">CSV</button><button class="alt" id="rprint">Print or PDF</button></div>
+    <div class="recols">
+      <div><h4>Signals <span class="hint" id="rn"></span></h4>
+        <div class="bar"><button class="alt" id="rsel">Take the selection of the Signals tab</button><select id="rgrp"><option value="">Add a signal group…</option></select></div>
+        <div style="position:relative"><input id="rq" placeholder="Add a signal: search designation or description" autocomplete="off" style="width:100%"><div id="rhits" class="hidden"></div></div>
+        <div id="rlist"></div></div>
+      <div><h4>Period and step</h4>
+        <label class="rrow">From <input type="datetime-local" id="rfrom" step="1"></label><label class="rrow">to <input type="datetime-local" id="rto" step="1"></label>
+        <div class="bar"><button class="alt" id="rall">Whole archive</button><button class="alt" id="rday">Last day</button><button class="alt" id="rweek">Last 7 days</button></div>
+        <label class="rrow">Step <select id="rstep"><option value="60000">1 minute</option><option value="600000">10 minutes</option><option value="900000">15 minutes</option><option value="3600000" selected>1 hour</option><option value="28800000">8 hours (shift, from 00:00, 08:00, 16:00 UTC)</option><option value="86400000">1 day (UTC)</option></select></label>
+        <h4 style="margin-top:12px">Saved layouts</h4><div id="rsaved"></div></div>
+    </div>
+    <div class="hint">The archive stores a value when it changes. A value counts until the next one: the average is weighted by time, and minimum and maximum include the value held into the step. Binary signals: state changes, or the share of time in state 1.</div>
+  </div>
+  <div id="rout"></div>
+  </div>
+</section>
+<section id="rgmain" class="hidden"><div id="rgbody"><div class="empty">Loading the data range…</div></div></section>
+<section id="mamain" class="hidden"><iframe id="maframe" title="Manual" src="about:blank"></iframe></section>
 <aside id="sigside">
   <div class="search">
-    <span class="seg" style="width:100%"><button class="alt on" id="mSig">Signals</button><button class="alt" id="mGrp">Signal groups</button></span>
-    <input id="q" placeholder="Search plant designation, description, cabinet, block type or group name, or address 207.341" autocomplete="off">
+    <span class="seg" style="width:100%"><button class="alt on" id="mSig">Signals</button><button class="alt" id="mNav">Navigator</button><button class="alt" id="mGrp">Signal groups</button></span>
+    <input id="q" placeholder="Search name, text or address" title="Plant designation, description, cabinet, block type or group name, or an address such as 207.341" autocomplete="off">
     <select id="sort" title="Order of the list"><option value="busy">Most values</option><option value="kks">By designation</option><option value="descr">By description</option><option value="key">By address (grouped by area and AP)</option><option value="ap">By AP</option><option value="cabinet">By cabinet</option></select><label class="hint" id="namedl"><input type="checkbox" id="named"> named only</label>
-    <div id="gbar" class="hidden"><div id="gname"></div><button class="alt" id="gback">‹ All groups</button><button class="alt" id="gchart">Chart members (first 12)</button></div>
+    <div id="nbar" class="hidden"><select id="treeby" title="How the tree is built"><option value="kks" title="unit, system, equipment">By plant designation</option><option value="place" title="functional area, AP, cabinet, equipment">By location</option></select><div id="crumbs"></div>
+      <span id="nleaf" class="hidden"><button class="alt" id="nchart">Chart these (first 12)</button> <button class="alt" id="nsave">Save as group</button></span></div>
+    <div id="gbar" class="hidden"><div id="gname"></div><button class="alt" id="gback">‹ All groups</button><button class="alt" id="gchart">Chart members (first 12)</button><button class="alt hidden" id="gcopy" title="Copy to your own groups, to change it">Copy to my groups</button><button class="alt hidden" id="gedit">Rename</button><button class="alt hidden" id="gdel">Delete</button></div>
     <div class="count" id="count"></div>
   </div>
   <div id="tags"></div>
 </aside>
 <section id="sigmain">
   <div class="bar"><button class="alt" id="reset">Full window</button><button class="alt" id="clear">Clear selection</button>
-  <label class="hint">From <input type="datetime-local" id="from" step="1"></label><label class="hint">to <input type="datetime-local" id="to" step="1"></label><button class="alt" id="apply">Show</button><span class="seg"><button class="alt on" id="lsep" title="One chart per signal">Separate</button><button class="alt" id="lone" title="Analog and binary signals in one chart">One chart</button></span><span class="seg" title="What dragging across a chart does"><button class="alt on" id="dzoom">Drag zooms</button><button class="alt" id="dpan">Drag pans</button></span><span class="hint">Click up to 12 signals. Mouse wheel zooms around the pointer; arrow keys move, + and - zoom. All charts follow.</span><span class="hint" id="stat"></span></div>
+  <label class="hint">From <input type="datetime-local" id="from" step="1"></label><label class="hint">to <input type="datetime-local" id="to" step="1"></label><button class="alt" id="apply">Show</button><button class="alt" id="savegrp" title="Save the selected signals as your own group">Save as group</button><span class="seg"><button class="alt on" id="lsep" title="One chart per signal">Separate</button><button class="alt" id="lone" title="Analog and binary signals in one chart">One chart</button></span><span class="seg" title="What dragging across a chart does"><button class="alt on" id="dzoom">Drag zooms</button><button class="alt" id="dpan">Drag pans</button></span><span class="hint">Click up to 12 signals. Mouse wheel zooms around the pointer; arrow keys move, + and - zoom. All charts follow.</span><span class="hint" id="stat"></span></div>
+  <div id="gdlg" class="hidden"></div>
   <div id="charts"><div class="empty">Select a tag on the left.</div></div>
   <h4 id="rawh" style="display:none;margin:14px 0 6px;color:var(--navy)">Raw records (first selected tag, current window, first 200)</h4>
   <div id="raw"></div>
@@ -169,4 +212,7 @@ th.srt{cursor:pointer;white-space:nowrap}th.srt:hover{color:var(--orange)}th.srt
 <script src="/explorer.js"></script>
 <script src="/import.js"></script>
 <script src="/stats.js"></script>
+<script src="/reports.js"></script>
+<script src="/range.js"></script>
+<script src="/nav.js"></script>
 </body></html>

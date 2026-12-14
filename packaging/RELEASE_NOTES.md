@@ -6,6 +6,16 @@ Free reader for the long-term process archive of legacy DCS installations. Ready
 - Linux (x64): `Archive-Viewer-…-Linux-x64.tar.xz`. Unpack, run `./archive-viewer`.
 - `SHA256SUMS.txt`: checksums of the three files.
 
+**What is new in 0.6.0**
+- Signal list loads 400 signals at a time with "Show the next 400"; no more cap at 300.
+- Navigator: every signal as a tree, by plant designation (unit, system, equipment) or by location (functional area, AP, cabinet, equipment), with counts, search, "Chart these" and "Save as group".
+- Your own signal groups: save the selection or a navigator branch as a group, rename, delete, remove members, copy a group of the extract to your groups. They work on the Signals, Events and Reports tabs. Charts of a group use its colours and scales from the extract.
+- New Reports tab: up to 40 signals per report, average, minimum, maximum, first or last value for analog signals, state changes, time in state 1 or end state for binary signals, steps from 1 minute to 1 day including 8-hour shifts, a total row, print or PDF, CSV, saved layouts.
+- New Data range tab: archive files on the time axis with gaps, values per day, how the signals got their names per functional area, a summary of the signal database extract and the list of archive files.
+- New Manual tab: the user manual inside the program.
+- Statistics: Pareto labels show the full designation.
+- Import the signal database extract again (step 3 only) for group colours, scales and the extract summary.
+
 **What is new in 0.5.0**
 - Signals tab: up to 12 signals; "One chart" shows analog signals (own scales, upper band) and binary signals (step lanes, lower band) together. Mouse wheel zooms around the pointer, drag zooms or pans, arrow keys move, + and - zoom. Each chart can be moved up, down or removed.
 - Signal list sorts by values, designation, description, address (with headings per functional area and AP), AP or cabinet. Search also finds cabinet, block type and signal group names.

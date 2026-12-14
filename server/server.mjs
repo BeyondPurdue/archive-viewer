@@ -27,7 +27,7 @@ const list = (fs_) => '[' + fs_.map((f) => `'${f.replace(/'/g, "''")}'`).join(',
 // Times are stored as absolute instants; the session time zone is UTC so that comparisons with plain timestamps and
 // text output (strftime) never move by the computer's own time zone.
 let plant = null, dataFiles = [], nameFiles = [], db = null, con = null, soeCon = null, soeReady = Promise.resolve(), nSoe = null,
-  counts = [0, 0, 0], win = [0, 0, 0], loading = null;
+  counts = [0, 0, 0], win = [0, 0, 0], loading = null, coverage = null;
 async function load(name) {
   const t0 = Date.now();
   const all = walk(path.join(dataDir, name));
@@ -67,8 +67,10 @@ async function load(name) {
   // Signal groups of the extract (trend and log groups). Members are given by automation processor, instance and I/O
   // number; they are matched to the archive's signals on those three.
   const gfiles = all.filter((f) => path.basename(f) === '_groups.parquet');
-  await c.run(gfiles.length ? `CREATE TABLE groups AS SELECT DISTINCT ON (gid, pos, ap, inst, ea) * FROM read_parquet(${list(gfiles)})`
+  await c.run(gfiles.length ? `CREATE TABLE groups AS SELECT DISTINCT ON (gid, pos, ap, inst, ea) * FROM read_parquet(${list(gfiles)}, union_by_name = true)`
     : 'CREATE TABLE groups (gid INTEGER, kks VARCHAR, sig VARCHAR, text VARCHAR, file VARCHAR, pos INTEGER, ap SMALLINT, inst SMALLINT, ea SMALLINT)');
+  // scale and colour of trend group members: added in 0.6.0, older group files lack them
+  for (const [col, ty] of [['lo', 'DOUBLE'], ['hi', 'DOUBLE'], ['col', 'VARCHAR']]) await c.run(`ALTER TABLE groups ADD COLUMN IF NOT EXISTS ${col} ${ty}`);
   await c.run(`CREATE TABLE tags AS
   SELECT a.*, n.kks, n.sig, n.descr, n.unit, n.range, n.area, n.cabinet, n.slot, n.blockName FROM (
     SELECT fb, ap, inst, ea, any_value(k0) k0, any_value(fbtype) fbtype, any_value(sigtype) sigtype,
@@ -92,7 +94,7 @@ async function load(name) {
   const sc = await d.connect();
   await sc.run("SET TimeZone = 'UTC'");
   // switch over only now, so requests during a reload keep using the previous plant
-  plant = name; dataFiles = files; nameFiles = nf; db = d; con = c; soeCon = sc; counts = cnt; nSoe = null;
+  plant = name; dataFiles = files; nameFiles = nf; db = d; con = c; soeCon = sc; counts = cnt; nSoe = null; coverage = null;
   win = [Math.min(...ws), Math.max(...we), cnt[0]];
   console.log(`plant '${name}': ${files.length} archive file(s), ${cnt[0]} values, ${cnt[1]} tags (${cnt[2]} named) in ${Date.now() - t0} ms`);
   soeReady = (async () => {
@@ -164,6 +166,10 @@ async function post(url, body) {
     return p === undefined ? { path: null, noDialog: true } : { path: p };
   }
   if (url.pathname === '/api/import') return startImport(body || {});
+  for (const kind of ['groups', 'reports']) {
+    if (url.pathname === `/api/my${kind}`) { if (!plant) throw new Error('no plant open'); return saveOwn(kind, body || {}); }
+    if (url.pathname === `/api/my${kind}/delete`) { if (!plant) throw new Error('no plant open'); writeOwn(kind, readOwn(kind).filter((x) => x.id !== s.get('id'))); return { ok: true }; }
+  }
   if (url.pathname === '/api/import/stop') { if (job.child) job.child.kill(); return jobInfo(); }
   if (url.pathname === '/api/plant') {
     const name = s.get('name') || '';
@@ -176,6 +182,29 @@ async function post(url, body) {
 }
 
 const tagRe = /^(-?\d+)\.(-?\d+)\.(-?\d+)\.(-?\d+)$/;
+
+// Own signal groups and report layouts: small JSON files in the plant's folder of the data folder (never in a source).
+const ownFile = (kind) => path.join(dataDir, plant, kind === 'groups' ? '_mygroups.json' : '_myreports.json');
+const readOwn = (kind) => { try { return JSON.parse(fs.readFileSync(ownFile(kind), 'utf8')); } catch { return []; } };
+const writeOwn = (kind, items) => { coverage = null; const f = ownFile(kind); fs.writeFileSync(`${f}.tmp`, JSON.stringify(items, null, 1)); fs.renameSync(`${f}.tmp`, f); };
+const idList = (ids) => (Array.isArray(ids) ? ids : []).map(String).filter((x) => tagRe.test(x));
+const keysSql = (ids, a = 't') => (ids.length ? `(${a}.fb, ${a}.ap, ${a}.inst, ${a}.ea) IN (${ids.map((x) => `(${x.split('.').map(Number).join(', ')})`).join(', ')})` : 'FALSE');
+const ownGroup = (gid) => readOwn('groups').find((g) => g.id === gid);
+function saveOwn(kind, body) {
+  const items = readOwn(kind), name = String(body.name || '').trim().slice(0, 80);
+  if (!name) throw new Error('give it a name');
+  const item = kind === 'groups'
+    ? { id: '', name, text: String(body.text || '').trim().slice(0, 200), members: idList(body.members).slice(0, 500) }
+    : { id: '', name, tags: (Array.isArray(body.tags) ? body.tags : []).filter((x) => tagRe.test(String(x.id))).slice(0, 40).map((x) => ({ id: String(x.id), stat: String(x.stat || 'avg').slice(0, 8) })),
+      step: Number(body.step) || 3600000, from: Number(body.from) || null, to: Number(body.to) || null };
+  if (kind === 'groups' && !item.members.length) throw new Error('a group needs at least one signal');
+  if (kind === 'reports' && !item.tags.length) throw new Error('a report needs at least one signal');
+  const old = items.findIndex((x) => x.id === body.id);
+  item.id = old >= 0 ? items[old].id : `u${Math.max(0, ...items.map((x) => Number(String(x.id).slice(1)) || 0)) + 1}`;
+  item.saved = new Date().toISOString();
+  if (old >= 0) items[old] = item; else items.push(item);
+  writeOwn(kind, items); return item;
+}
 const num = (v) => (typeof v === 'bigint' ? Number(v) : v);
 const rowsOf = (r) => r.getRows().map((row) => row.map(num));
 const bind = (p, v, i) => (typeof v === 'string' ? p.bindVarchar(i, v) : Number.isInteger(v) ? p.bindBigInt(i, BigInt(v)) : p.bindDouble(i, v));
@@ -208,15 +237,19 @@ async function api(url) {
       where = params.map(() => 'h.txt ILIKE ?').join(' AND ');
     }
     const gid = s.get('group');
-    if (gid != null && gid !== '' && Number.isInteger(Number(gid))) { // members of one signal group, in the group's order
+    const own = gid && /^u\d+$/.test(gid) ? ownGroup(gid) : null;
+    if (own) { // members of one of your own groups, in your order
+      where += ` AND ${keysSql(own.members)}`;
+      if (!s.get('sort')) sort = own.members.length ? `CASE ${own.members.map((x, i) => `WHEN (t.fb, t.ap, t.inst, t.ea) = (${x.split('.').map(Number).join(', ')}) THEN ${i}`).join(' ')} END` : sort;
+    } else if (gid != null && gid !== '' && Number.isInteger(Number(gid))) { // members of one signal group, in the group's order
       where += ' AND (t.fb, t.ap, t.inst, t.ea) IN (SELECT (fb, ap, inst, ea) FROM gmem WHERE gid = ?)'; params.push(Number(gid));
       if (!s.get('sort')) sort = `(SELECT min(pos) FROM gmem m WHERE m.gid = ${Number(gid)} AND m.fb = t.fb AND m.ap = t.ap AND m.inst = t.inst AND m.ea = t.ea)`;
     }
     const named = s.get('named') === '1' ? ' AND t.kks IS NOT NULL' : '';
-    const lim = Math.min(Math.max(Number(s.get('limit') || 300), 1), 1000);
-    const rows = (await q(`${sel} WHERE ${where}${named} ORDER BY ${sort} LIMIT ${lim}`, params)).map((r) => [...r.slice(0, 15), classLetters(r[4]), ...r.slice(15)]);
+    const lim = Math.min(Math.max(Number(s.get('limit') || 300), 1), 1000), off = Math.max(Math.floor(Number(s.get('offset') || 0)), 0);
+    const rows = (await q(`${sel} WHERE ${where}${named} ORDER BY ${sort}, t.fb, t.ap, t.inst, t.ea LIMIT ${lim} OFFSET ${off}`, params)).map((r) => [...r.slice(0, 15), classLetters(r[4]), ...r.slice(15)]);
     const total = (await q(`SELECT count(*) FROM tags t JOIN hay h USING (fb, ap, inst, ea) WHERE ${where}${named}`, params))[0][0];
-    return { total, rows };
+    return { total, offset: off, rows };
   }
   if (url.pathname === '/api/groups') { // signal groups of the extract, with their members found in this archive
     const term = (s.get('q') || '').trim();
@@ -224,8 +257,30 @@ async function api(url) {
     const where = params.length ? params.map(() => "concat_ws(' ', g.kks, g.sig, g.text, g.gid) ILIKE ?").join(' AND ') : 'TRUE';
     const rows = await q(`SELECT g.gid, any_value(g.kks), any_value(g.sig), any_value(g.text), count(DISTINCT g.pos), count(DISTINCT (m.fb, m.ap, m.inst, m.ea))
       FROM groups g LEFT JOIN gmem m ON m.gid = g.gid AND m.pos = g.pos WHERE ${where} GROUP BY g.gid ORDER BY 2, 4, 1 LIMIT 500`, params);
-    return { total: (await q('SELECT count(DISTINCT gid) FROM groups', []))[0][0], rows };
+    // your own groups first: [id, name, '', text, members, found, true]
+    const words = term.toLowerCase().split(/\s+/).filter(Boolean);
+    const mine = [];
+    for (const g of readOwn('groups')) {
+      if (words.length && !words.every((w) => `${g.name} ${g.text}`.toLowerCase().includes(w))) continue;
+      const found = g.members.length ? (await q(`SELECT count(*) FROM tags t WHERE ${keysSql(g.members)}`, []))[0][0] : 0;
+      mine.push([g.id, g.name, '', g.text, g.members.length, found, true]);
+    }
+    return { total: (await q('SELECT count(DISTINCT gid) FROM groups', []))[0][0], mine: mine.length, rows: [...mine, ...rows] };
   }
+  if (url.pathname === '/api/group') { // one group with its members' scale and colour (trend groups of the extract) for the charts
+    const gid = s.get('gid') || '';
+    if (/^u\d+$/.test(gid)) { const g = ownGroup(gid); if (!g) throw new Error('group not found'); return { id: g.id, name: g.name, text: g.text, own: true, members: g.members.map((id) => ({ id })) }; }
+    if (!Number.isInteger(Number(gid)) || gid === '') throw new Error('group must be a number or u<number>');
+    const head = (await q('SELECT any_value(kks), any_value(sig), any_value(text) FROM groups WHERE gid = ?', [Number(gid)]))[0] || [];
+    const m = await q(`SELECT m.fb || '.' || m.ap || '.' || m.inst || '.' || m.ea, min(g.pos), any_value(g.lo), any_value(g.hi), any_value(g.col)
+      FROM groups g JOIN gmem m ON m.gid = g.gid AND m.pos = g.pos WHERE g.gid = ? GROUP BY 1 ORDER BY 2`, [Number(gid)]);
+    return { id: Number(gid), name: `${head[0] || ''} ${head[1] || ''}`.trim(), text: head[2] || '', own: false, members: m.map(([id, pos, lo, hi, col]) => ({ id, pos, lo, hi, col })) };
+  }
+  if (url.pathname === '/api/mygroups') return { rows: readOwn('groups') };
+  if (url.pathname === '/api/myreports') return { rows: readOwn('reports') };
+  if (url.pathname === '/api/tree') return tree(s);
+  if (url.pathname === '/api/report') return report(s);
+  if (url.pathname === '/api/coverage') return coverageInfo();
   if (url.pathname === '/api/tag') {
     const m2 = tagRe.exec(s.get('tag') || ''); if (!m2) throw new Error('tag must be fb.ap.inst.ea');
     const r = await q(`SELECT t.kks, t.sig, t.descr, t.unit, t.range, t.n, t.sigtype, t.k0, t.fbtype, n.area, n.cabinet, n.slot, n.src, n.blockName
@@ -274,6 +329,105 @@ async function api(url) {
   throw new Error('unknown endpoint');
 }
 
+// ---- Tag navigator: the signals as a tree, by plant designation (unit, system, equipment) or by location
+// (functional area, AP, cabinet, equipment). The search words narrow the tree. The last level lists the signals.
+const TAGSEL = `SELECT t.fb, t.ap, t.inst, t.ea, t.k0, t.fbtype, t.sigtype, t.n, t.vmin, t.vmax, t.kks, t.sig, t.descr, t.unit, t.range, t.area, t.cabinet, t.slot, t.blockName
+  FROM tags t JOIN hay h USING (fb, ap, inst, ea)`;
+const TREES = {
+  kks: [["coalesce(left(t.kks, 2), '')", 'unit'], ["coalesce(left(t.kks, 5), '')", 'system'], ["coalesce(t.kks, '')", 'equipment']],
+  place: [['t.fb::VARCHAR', 'area'], ['t.ap::VARCHAR', 'ap'], ["coalesce(nullif(t.cabinet, ''), '')", 'cabinet'], ["coalesce(t.kks, '')", 'equipment']],
+};
+function termWhere(term) {
+  if (/^[-\d.\s/]+$/.test(term)) { const params = term.split(/[.\s/]+/).filter(Boolean).map(Number).slice(0, 4); return { where: params.map((_, i) => `t.${['fb', 'ap', 'inst', 'ea'][i]} = ?`).join(' AND ') || 'TRUE', params }; }
+  if (term) { const params = term.split(/\s+/).slice(0, 6).map((w) => `%${w}%`); return { where: params.map(() => 'h.txt ILIKE ?').join(' AND '), params }; }
+  return { where: 'TRUE', params: [] };
+}
+async function tree(s) {
+  const levels = TREES[s.get('by')] || TREES.kks;
+  let pathv = []; try { pathv = JSON.parse(s.get('path') || '[]').map(String).slice(0, levels.length); } catch { pathv = []; }
+  let { where, params } = termWhere((s.get('q') || '').trim());
+  pathv.forEach((v, i) => { where += ` AND ${levels[i][0]} = ?`; params.push(v); });
+  if (s.get('named') === '1') where += ' AND t.kks IS NOT NULL';
+  if (pathv.length === levels.length) { // the signals of one leaf
+    const rows = (await q(`${TAGSEL} WHERE ${where} ORDER BY t.kks NULLS LAST, t.sig, t.fb, t.ap, t.inst, t.ea LIMIT 1000`, params)).map((r) => [...r.slice(0, 15), classLetters(r[4]), ...r.slice(15)]);
+    return { level: 'signals', path: pathv, rows };
+  }
+  const [k, level] = levels[pathv.length], next = levels[pathv.length + 1];
+  const rows = await q(`SELECT ${k} k, count(*) n, ${next ? `count(DISTINCT ${next[0]})` : '0'} sub, sum(t.n) vals, count(*) FILTER (WHERE t.sigtype = -3) nbin,
+      any_value(t.area), ${['system', 'equipment'].includes(level) ? "mode(nullif(trim(t.descr), ''))" : 'NULL'} FROM tags t JOIN hay h USING (fb, ap, inst, ea) WHERE ${where} GROUP BY k ORDER BY k LIMIT 3000`, params);
+  return { level, path: pathv, rows: rows.map(([key, n, sub, vals, nbin, area, descr]) => ({ key, n, sub, vals, nbin, area, descr })) };
+}
+
+// ---- Reports: values of up to 40 signals per time step (minute, hour, shift, day ...). The archive holds a value when
+// it changes, so a value counts until the next one: averages are weighted by time; min and max include the value held
+// into the step; binary signals give state changes or the share of time in state 1.
+const STATS = ['avg', 'min', 'max', 'first', 'last', 'chg', 'on'];
+function steps(pts, cv, from, to, step) {
+  const out = []; let i = 0, v = cv;
+  for (let a = Math.floor(from / step) * step; a < to; a += step) {
+    const s0 = Math.max(a, from), e = Math.min(a + step, to);
+    let tA = s0, sum = 0, known = 0, on = 0, chg = 0, mn = v ?? Infinity, mx = v ?? -Infinity; const first = v;
+    while (i < pts.length && pts[i][0] < e) {
+      const [t, x] = pts[i++];
+      if (v != null) { const d = t - tA; sum += v * d; known += d; if (v >= 0.5) on += d; if (x !== v) chg++; }
+      v = x; tA = Math.max(t, s0); if (x < mn) mn = x; if (x > mx) mx = x;
+    }
+    if (v != null) { const d = e - tA; sum += v * d; known += d; if (v >= 0.5) on += d; }
+    out.push({ avg: known ? sum / known : null, min: Number.isFinite(mn) ? mn : null, max: Number.isFinite(mx) ? mx : null, first, last: v, chg, on: known ? on / known : null });
+  }
+  return out;
+}
+async function report(s) {
+  const ids = (s.get('tags') || '').split(',').filter((x) => tagRe.test(x)).slice(0, 40);
+  if (!ids.length) throw new Error('choose at least one signal');
+  const st = (s.get('stats') || '').split(',');
+  const from = Math.round(Number(s.get('from') || win[0])), to = Math.round(Number(s.get('to') || win[1]));
+  const step = Math.max(1000, Math.round(Number(s.get('step') || 3600000)));
+  if (!(to > from)) throw new Error('the period must end after it starts');
+  if ((to - from) / step > 5000) throw new Error('more than 5,000 rows: choose a longer step or a shorter period');
+  const t = []; for (let a = Math.floor(from / step) * step; a < to; a += step) t.push(Math.max(a, from));
+  const cols = [];
+  for (const [j, id] of ids.entries()) {
+    const key = id.split('.').map(Number);
+    const meta = (await q(`SELECT t.kks, t.sig, t.descr, t.unit, t.range, t.sigtype FROM tags t WHERE t.fb = ? AND t.ap = ? AND t.inst = ? AND t.ea = ?`, key))[0];
+    if (!meta) { cols.push({ id, missing: true, stat: st[j] || 'avg', v: t.map(() => null), total: null }); continue; }
+    const [kks, sig, descr, unit, range, sigtype] = meta, bin = sigtype === -3;
+    const stat = STATS.includes(st[j]) ? st[j] : bin ? 'chg' : 'avg';
+    const pts = (await q(`SELECT DISTINCT epoch_ms(ts) t, val FROM ev WHERE fb = ? AND ap = ? AND inst = ? AND ea = ?
+      AND ts BETWEEN make_timestamp(? * 1000) AND make_timestamp(? * 1000) AND isfinite(val) ORDER BY t, val`, [...key, from, to - 1]));
+    const prev = await q(`SELECT val FROM ev WHERE fb = ? AND ap = ? AND inst = ? AND ea = ? AND ts < make_timestamp(? * 1000) AND isfinite(val) ORDER BY ts DESC LIMIT 1`, [...key, from]);
+    const cv = prev.length ? prev[0][0] : null;
+    const rows = steps(pts, cv, from, to, step), all = steps(pts, cv, from, to, to - from + 1)[0];
+    cols.push({ id, kks, sig, descr, unit, range, bin, stat, n: pts.length, v: rows.map((r) => r[stat]), total: stat === 'chg' ? rows.reduce((x, r) => x + r.chg, 0) : all[stat] });
+  }
+  return { plant, from, to, step, t, cols };
+}
+
+// ---- Data range: archive files on the time axis, values per day, gaps, and how the signals got their names.
+async function coverageInfo() {
+  if (coverage && coverage.plant === plant) return coverage.body;
+  const kv = (await con.runAndReadAll(`SELECT file_name, decode(key), decode(value) FROM parquet_kv_metadata(${list(dataFiles)})`)).getRows();
+  const meta = new Map(); for (const [f, k, v] of kv) { if (!meta.has(f)) meta.set(f, {}); meta.get(f)[k] = v; }
+  const per = new Map((await q(`SELECT filename, count(*), count(DISTINCT (fb, ap, inst, ea)), epoch_ms(min(ts)), epoch_ms(max(ts)) FROM read_parquet(${list(dataFiles)}, filename = true) GROUP BY 1`, [])).map((r) => [r[0], r.slice(1)]));
+  const files = dataFiles.map((f) => { const m = meta.get(f) || {}, p = per.get(f) || [0, 0, null, null];
+    const rel = path.relative(path.join(dataDir, plant), f).split(path.sep);
+    return { file: rel.join('/'), disk: rel.length > 1 ? rel[0] : '', source: m.source_id || '', start: Number(m.window_start_unix) * 1000 || p[2], end: Number(m.window_end_unix) * 1000 + 999 || p[3],
+      values: p[0], signals: p[1], first: p[2], last: p[3], decoder: m.decoder || '' }; }).sort((a, b) => a.start - b.start || a.file.localeCompare(b.file));
+  const gaps = []; let reach = -Infinity;
+  for (const f of files) { if (reach > -Infinity && f.start - reach > 60000) gaps.push({ from: reach, to: f.start }); reach = Math.max(reach, f.end); }
+  const days = await q(`SELECT epoch_ms(date_trunc('day', ts)) d, count(*), count(DISTINCT (fb, ap, inst, ea)) FROM ev WHERE ts >= make_timestamp(? * 1000) GROUP BY 1 ORDER BY 1`, [win[0]]);
+  const older = (await q('SELECT count(*), epoch_ms(min(ts)) FROM ev WHERE ts < make_timestamp(? * 1000)', [win[0]]))[0];
+  const src = await q(`SELECT CASE WHEN n.src = 'block' THEN 'block' WHEN n.kks IS NOT NULL THEN 'extract' ELSE 'none' END s, t.fb, any_value(t.area), t.ap < 0 neg, t.sigtype, count(*), sum(t.n)
+    FROM tags t LEFT JOIN names n USING (fb, ap, inst, ea) GROUP BY s, t.fb, neg, t.sigtype ORDER BY t.fb`, []);
+  let extract = null; try { extract = JSON.parse(fs.readFileSync(path.join(dataDir, plant, '_extract.json'), 'utf8')); } catch { extract = null; }
+  const inExtract = (await q(`SELECT count(*), count(*) FILTER (WHERE n.src <> 'block') FROM names n`, []))[0];
+  const body = { plant, from: win[0], to: win[1], values: win[2], files, gaps, days: days.map(([d, n, sig]) => ({ d, n, sig })),
+    carried: { values: older[0], oldest: older[1] }, names: src.map(([s, fb, area, neg, sigtype, n, vals]) => ({ s, fb, area, neg, type: DATA_TYPE[sigtype] || String(sigtype), sigtype, n, vals })),
+    namesTotal: inExtract[1], extract, groups: (await q('SELECT count(DISTINCT gid) FROM groups', []))[0][0], ownGroups: readOwn('groups').length, ownReports: readOwn('reports').length };
+  coverage = { plant, body };
+  return body;
+}
+
 // Filters shared by the event endpoints: time window, words (designation, signal, description, state text), state.
 function soeWhere(s) {
   const from = Math.round(Number(s.get('from') || win[0])), to = Math.round(Number(s.get('to') || win[1]));
@@ -289,8 +443,9 @@ function soeWhere(s) {
   const cls = Number(s.get('cls') || 0); // event class bit mask, e.g. 2 = alarms, 6 = alarms and warnings
   if (Number.isInteger(cls) && cls > 0 && cls <= 0xffff) { where += ' AND (e.et & ?) <> 0'; params.push(cls); }
   if (s.get('bad') === '1') where += ' AND e.qc <> 0'; // only events with a quality code set
-  const gid = s.get('group'); // members of one signal group of the extract
-  if (gid != null && gid !== '' && Number.isInteger(Number(gid))) { where += ' AND (e.fb, e.ap, e.inst, e.ea) IN (SELECT (fb, ap, inst, ea) FROM gmem WHERE gid = ?)'; params.push(Number(gid)); }
+  const gid = s.get('group'); // members of one signal group of the extract, or of one of your own groups
+  if (gid && /^u\d+$/.test(gid)) where += ` AND ${keysSql((ownGroup(gid) || { members: [] }).members, 'e')}`;
+  else if (gid != null && gid !== '' && Number.isInteger(Number(gid))) { where += ' AND (e.fb, e.ap, e.inst, e.ea) IN (SELECT (fb, ap, inst, ea) FROM gmem WHERE gid = ?)'; params.push(Number(gid)); }
   // drill-down from the statistics: one functional area, AP, cabinet, block type or class group
   for (const [k, col] of [['fb', 'e.fb'], ['apn', 'e.ap']]) { const v = s.get(k); if (v != null && v !== '' && Number.isInteger(Number(v))) { where += ` AND ${col} = ?`; params.push(Number(v)); } }
   for (const [k, col] of [['cab', 'n.cabinet'], ['blk', 'n.blockName']]) { const v = s.get(k); if (v != null && v !== '') { if (v === '–') where += ` AND nullif(${col}, '') IS NULL`; else { where += ` AND ${col} = ?`; params.push(v); } } }
@@ -411,6 +566,10 @@ const files = {
   '/explorer.js': path.join(root, 'web', 'explorer.js'),
   '/import.js': path.join(root, 'web', 'import.js'),
   '/stats.js': path.join(root, 'web', 'stats.js'),
+  '/reports.js': path.join(root, 'web', 'reports.js'),
+  '/range.js': path.join(root, 'web', 'range.js'),
+  '/nav.js': path.join(root, 'web', 'nav.js'),
+  '/manual.html': path.join(root, 'web', 'manual.html'),
   '/uPlot.min.css': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.min.css'),
   '/uPlot.iife.min.js': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.iife.min.js'),
 };
