@@ -26,6 +26,23 @@ test('demo archive decodes, gets names and is served', async () => {
     const t = await get('/api/tags?q=steam%20pressure');
     assert.equal(t.total, 3); // two pressures and the binary high-pressure alarm
     const an = t.rows.find((r) => r[6] === -1); assert.equal(an[10].endsWith('CP001'), true);
+    // 0.5.0: signal groups of the extract, search by group name, sorting and statistics
+    const gr = await get('/api/groups?q=boiler');
+    assert.equal(gr.rows.length, 1); assert.equal(gr.rows[0][0], 901); assert.ok(gr.rows[0][5] >= 3);
+    const gm = await get('/api/tags?group=902');
+    assert.equal(gm.total, 2); assert.ok(gm.rows.every((r) => r[10].startsWith('00BAC01')));
+    assert.equal((await get('/api/tags?q=generator%20breaker%20log')).total, 2); // found through the group name
+    for (const sort of ['busy', 'kks', 'key', 'ap', 'cabinet', 'descr']) assert.equal((await get(`/api/tags?sort=${sort}`)).total, 22);
+    const desc = await get('/api/soe?sort=kks&dir=desc&limit=50');
+    assert.ok(desc.rows.every((r, i) => !i || (desc.rows[i - 1][3] || '') >= (r[3] || '')));
+    const sall = await get('/api/soe/stats?by=signal');
+    assert.equal(sall.total, (await get('/api/soe?limit=1')).total);
+    assert.equal(sall.rows.reduce((x, r) => x + r[3], 0), sall.total); // every change counted once
+    assert.ok(sall.rows.every((r, i) => !i || sall.rows[i - 1][3] >= r[3]));
+    for (const by of ['area', 'ap', 'cabinet', 'block', 'cls']) assert.equal((await get(`/api/soe/stats?by=${by}`)).rows.reduce((x, r) => x + r[3], 0), sall.total);
+    const sg = await get('/api/soe/stats?by=group');
+    assert.ok(sg.rows.some((r) => r[0] === '902'));
+    assert.equal((await get('/api/soe/stats?by=signal&group=902')).rows.length, sg.rows.find((r) => r[0] === '902')[5]);
     const [fb, ap, inst, ea] = an;
     const s = await get(`/api/series?tag=${fb}.${ap}.${inst}.${ea}&px=4000&from=${info.from}&to=${info.from + 2 * 86400e3}`); // before the trip
     assert.ok(s.n > 1000); assert.ok(s.v.every((v) => v > 30 && v < 50));

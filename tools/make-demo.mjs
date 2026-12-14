@@ -96,4 +96,10 @@ fs.writeFileSync(path.join(bdm, 'bpr_signal.dat'), [...signals.map((s, i) => {
 }), ...binaries.map((s, j) => {
   const k = key(B(j)); return [...k, 0, 'v', s[0], s[1], '', s[2], '', s[3], `[${s[3]}]`, '', ...Array(8).fill(0), '2024-01-01 00:00', ''].join('|');
 })].join('\n') + '\n', 'latin1');
+// two signal groups (trend or log groups of the extract): boiler 1 analog signals and the generator breaker
+const all = [...signals.map((s, i) => [s, i]), ...binaries.map((s, j) => [s, B(j)])];
+const grp = [[901, '10HAH00 YP001', 'YQ01', 'Boiler 1 overview', all.filter(([s]) => /^10(HAH|LAB)/.test(s[0]) && signals.includes(s))],
+  [902, '00BAC00 YP001', 'YQ01', 'Generator breaker log', all.filter(([s]) => s[0].startsWith('00BAC01'))]];
+fs.writeFileSync(path.join(bdm, 'bpr_gruppen.dat'), grp.map(([gid, kks, sig, text]) => [kks, sig, text, gid].join('|')).join('\n') + '\n', 'latin1');
+fs.writeFileSync(path.join(bdm, 'bpr_gru_sig.dat'), grp.flatMap(([gid, , , , ms]) => ms.map(([, i], n) => { const k = key(i); return [gid, 0, n + 1, k[2], k[4], k[5]].join('|'); })).join('\n') + '\n', 'latin1');
 console.log(`demo: ${days} archive file(s) in ${disk}, ${signals.length} analog and ${binaries.length} binary signals, signal database extract in ${bdm}`);

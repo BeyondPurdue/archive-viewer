@@ -16,17 +16,19 @@
   const name = (kks, sig, id) => (kks ? `${esc(kks)} ${esc(sig || '')}` : id);
   // state 1 shows the signal's text; state 0 shows it in brackets, as the plant's own event list does for "going"
   const stateText = (st, txt) => (st === 1 ? (txt ? `1 ${esc(txt)}` : '1') : (txt ? `0 [${esc(txt)}]` : '0'));
-  let view = 'list';
+  let view = 'list', sort = 'time', dir = 'asc';
+  const HEAD = [['time', 'Time (UTC)'], [null, '+ms'], ['kks', 'Plant designation'], ['descr', 'Description'], ['state', 'New state'], ['cls', 'Class', 'Message class of the signal: A alarm, W warning, T tolerance, S signal change, F function fault, G device fault and so on'], ['cause', 'Cause'], ['quality', 'Quality'], ['address', 'Address']];
+  const head = () => `<tr>${HEAD.map(([k, t, tip]) => (k ? `<th class="srt${k === sort ? ' on' : ''}" data-sort="${k}" title="${tip ? `${tip}. ` : ''}Click to sort">${t}${k === sort ? (dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>` : `<th>${t}</th>`)).join('')}</tr>`;
 
   async function list() {
-    const [j, ms] = await get(`/api/soe?${qs(`&limit=${PAGE}&offset=${offset}`)}`);
+    const [j, ms] = await get(`/api/soe?${qs(`&limit=${PAGE}&offset=${offset}&sort=${sort}&dir=${dir}`)}`);
     total = j.total;
     $('ecount').textContent = `${total.toLocaleString()} events${total > PAGE ? `, showing ${(offset + 1).toLocaleString()}–${Math.min(offset + PAGE, total).toLocaleString()}` : ''} · ${ms} ms`;
     $('eprev').disabled = offset === 0; $('enext').disabled = offset + PAGE >= total;
     const t0 = j.rows[0]?.[0];
     $('evt').innerHTML = !j.rows.length ? '<div class="empty">No binary events in this window.</div>' :
-      `<table><tr><th>Time (UTC)</th><th>+ms</th><th>Plant designation</th><th>Description</th><th>New state</th><th title="Message class of the signal: A alarm, W warning, T tolerance, S signal change, F function fault, G device fault and so on">Class</th><th>Cause</th><th>Quality</th><th>Address</th></tr>${j.rows.map(([us, t, id, kks, sig, descr, txt, st, cls, cause, q, , clsText], i) => {
-        const gap = i && us - j.rows[i - 1][0] > 60e6 ? ' class="first"' : '';
+      `<table>${head()}${j.rows.map(([us, t, id, kks, sig, descr, txt, st, cls, cause, q, , clsText], i) => {
+        const gap = sort === 'time' && i && Math.abs(us - j.rows[i - 1][0]) > 60e6 ? ' class="first"' : '';
         return `<tr${gap}><td>${t}</td><td class="rel">${((us - t0) / 1000).toFixed(0)}</td><td><a data-id="${id}" data-us="${us}" data-name="${esc(kks ? `${kks} ${sig || ''}` : id)}" data-descr="${esc(descr || '')}" data-txt="${esc(txt || '')}">${name(kks, sig, id)}</a></td><td>${esc(descr || '')}</td><td class="st${st}">${stateText(st, txt)}</td><td class="cls c${esc(cls.split(' ')[0])}" title="${esc(clsText)}">${esc(cls)}</td><td>${esc(cause)}</td><td${q !== 'good' ? ' class="bad"' : ''}>${esc(q)}</td><td>${id}</td></tr>`;
       }).join('')}</table>`;
   }
@@ -96,7 +98,11 @@
     if (it.dataset.q) { $('eq').value = it.dataset.q.trim(); refresh(); return; }
     win = [Number(it.dataset.from), Number(it.dataset.to)]; refresh();
   };
-  $('evt').onclick = (e) => { const a = e.target.closest('a[data-id]'); if (a) panel(a.dataset); };
+  $('evt').onclick = (e) => {
+    const th = e.target.closest('th[data-sort]');
+    if (th) { const k = th.dataset.sort; if (k === sort) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = k === 'time' ? 'asc' : k === 'state' ? 'desc' : 'asc'; } offset = 0; list(); return; }
+    const a = e.target.closest('a[data-id]'); if (a) panel(a.dataset);
+  };
   let drag = null;
   $('hist').onmousedown = (e) => { const r = $('hist').getBoundingClientRect(); drag = { x: e.clientX - r.left, r }; };
   window.addEventListener('mouseup', (e) => {

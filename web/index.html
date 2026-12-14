@@ -76,8 +76,17 @@ header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;mi
 .imrow input{flex:1;min-width:260px;padding:7px 9px;border:1px solid var(--line);border-radius:6px;font:13px ui-monospace,Menlo,monospace}.imrow i{font-style:normal}
 .imtrack{height:10px;background:#efe9dc;border-radius:5px;overflow:hidden;margin:6px 0}#imbar{height:100%;width:0;transition:width .4s}
 #imstate{font-size:13px;margin:4px 0}#imstate button{margin-left:8px}#imlog{background:#1f2933;color:#d7dee6;font:11px/1.45 ui-monospace,Menlo,monospace;padding:8px 10px;border-radius:6px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.gh1{position:sticky;top:0;z-index:1;background:#ebe6dc;color:var(--navy);font-weight:700;font-size:12px;padding:5px 10px}.gh1 span{font-weight:400;color:var(--muted)}.gh2{background:#f6f1e6;color:var(--navy);font-size:11px;font-weight:600;padding:3px 10px 3px 18px}
+#gbar{width:100%;display:flex;gap:6px;flex-wrap:wrap;align-items:center}#gname{width:100%;font-size:12px}#gname b{font-family:ui-monospace,Menlo,monospace;color:var(--navy)}#gbar button{padding:3px 8px;font-size:12px}
+.tag.grp b{font-size:13px}.seg{display:inline-flex}.seg button{padding:4px 10px}
+.chart h3 i,.olist i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:0}.ct{float:right;display:inline-flex;gap:3px}.ct button{padding:0 6px;font-size:11px;line-height:18px}.ct button:disabled{opacity:.3;cursor:default}
+.olist{font-size:12px}.olist>div{padding:3px 6px;border-bottom:1px solid #f0ebe0}.olist b{font-family:ui-monospace,Menlo,monospace;color:var(--navy)}.olist span{color:var(--muted)}
+#stmain select{padding:6px;border:1px solid var(--line);border-radius:6px;font:inherit}#spareto{background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:6px}#spareto svg text{font:11px system-ui;fill:#555}
+#stable th{cursor:pointer;white-space:nowrap}#stable th.on{color:var(--orange)}#stable td.n{text-align:right}#stable tr:hover td{background:#fbf3e7;cursor:pointer}#stable td.l{color:var(--navy);font-weight:600}
+th.srt{cursor:pointer;white-space:nowrap}th.srt:hover{color:var(--orange)}th.srt.on{color:var(--orange)}
+#xsvg svg .sh{font:11px system-ui;fill:var(--navy);cursor:pointer;text-decoration:underline}#xsvg svg .sh.on{fill:var(--orange);font-weight:700;text-decoration:none}#xsvg .lab{cursor:grab}
 </style></head><body>
-<header><h1>Archive Viewer</h1><span id="info">loading</span><span class="tabs"><button class="on" id="tabSig">Signals</button><button id="tabEv">Events (SOE)</button><button id="tabEx">SOE Explorer</button><button id="tabIm">Plants and import</button></span><span style="margin-left:auto">lab prototype, read-only, times in UTC</span></header>
+<header><h1>Archive Viewer</h1><span id="info">loading</span><span class="tabs"><button class="on" id="tabSig">Signals</button><button id="tabEv">Events (SOE)</button><button id="tabEx">SOE Explorer</button><button id="tabSt">Statistics</button><button id="tabIm">Plants and import</button></span><span style="margin-left:auto">lab prototype, read-only, times in UTC</span></header>
 <main>
 <aside id="evside" class="hidden">
   <h4>Busiest minutes</h4><div class="hint" style="padding:0 10px 4px">Most binary signals changing within one minute. Often trips or upsets; check them.</div><div id="bursts"></div>
@@ -92,7 +101,7 @@ header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;mi
   <div id="sigpanel" class="hidden"></div>
   <div class="hint" id="ewin" style="margin-bottom:4px"></div>
   <div id="hist" title="Events over time. Drag to zoom."></div>
-  <div class="pager"><button class="alt" id="eprev">Earlier</button><button class="alt" id="enext">Later</button><span class="hint">Binary state changes in time order, millisecond resolution, duplicates between archive files removed. +ms is the time since the first event on this page. Click a designation for its history.</span></div>
+  <div class="pager"><button class="alt" id="eprev">Earlier</button><button class="alt" id="enext">Later</button><span class="hint">Binary state changes, millisecond resolution, duplicates between archive files removed. Click a column header to sort. +ms is the time since the first event on this page. Click a designation for its history.</span></div>
   <div id="evt"></div>
   <div id="tl" class="hidden"></div>
 </section>
@@ -106,7 +115,7 @@ header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;mi
         <div><h4>Trip candidates</h4><div class="hint">Minutes with the most alarm signals changing, one per ten minutes. Candidates only: check each one.</div><div id="xtrips"></div></div></div>
     </div>
     <div id="xtl" class="hidden">
-      <div class="bar"><b style="color:var(--navy)" id="xwin"></b><button class="alt" id="xearlier">Earlier</button><button class="alt" id="xlater">Later</button><button class="alt" id="xout">Zoom out</button><button id="xsave">Save study</button></div>
+      <div class="bar"><b style="color:var(--navy)" id="xwin"></b><button class="alt" id="xearlier">Earlier</button><button class="alt" id="xlater">Later</button><button class="alt" id="xout">Zoom out</button><span class="seg"><button class="alt on" id="xdz">Drag zooms</button><button class="alt" id="xdp">Drag pans</button></span><label class="hint">Group by <select id="xgrp" style="padding:4px;border:1px solid var(--line);border-radius:6px;font:inherit"><option value="cls">class</option><option value="area">functional area</option><option value="ap">automation processor</option><option value="cabinet">cabinet</option><option value="none">nothing</option></select></label><button id="xsave">Save study</button></div>
       <div id="xsvg"></div><div id="xtip" class="hidden"></div>
       <div class="hint" id="xtlh" style="margin-top:4px"></div>
       <div id="xmini"></div><div class="hint" id="xminih"></div>
@@ -128,17 +137,27 @@ header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;mi
   </div>
   </div>
 </section>
+<section id="stmain" class="hidden">
+  <div class="bar"><input id="sq" placeholder="Filter: designation, description, cabinet, block type, group name or address" autocomplete="off" style="flex:1;min-width:240px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;font:inherit">
+  <label class="hint">Per <select id="sby"><option value="signal">signal</option><option value="area">functional area</option><option value="ap">automation processor</option><option value="cabinet">cabinet</option><option value="block">block type</option><option value="group">signal group</option><option value="cls">message class</option></select></label>
+  <select id="scls" title="Message class of the signal"><option value="">All classes</option><option value="2">Alarms (A)</option><option value="6">Alarms and warnings (A, W)</option><option value="14">A, W and tolerance (T)</option><option value="49504">Faults (L, F, I, Ü, G)</option><option value="512">Operator actions (P)</option></select>
+  <label class="hint">From <input type="datetime-local" id="sfrom" step="1"></label><label class="hint">to <input type="datetime-local" id="sto" step="1"></label><button class="alt" id="sapply">Show</button><button class="alt" id="sfull">Whole archive</button><button class="alt" id="scsv">CSV</button><span class="hint" id="scount"></span></div>
+  <div id="spareto"></div><div class="hint" id="sparh"></div>
+  <div id="stable"></div>
+</section>
 <aside id="sigside">
   <div class="search">
-    <input id="q" placeholder="Search plant designation or description, or address 207.341" autocomplete="off">
-    <select id="sort"><option value="busy">Most values</option><option value="kks">By designation</option><option value="key">By address</option></select><label class="hint"><input type="checkbox" id="named"> named only</label>
+    <span class="seg" style="width:100%"><button class="alt on" id="mSig">Signals</button><button class="alt" id="mGrp">Signal groups</button></span>
+    <input id="q" placeholder="Search plant designation, description, cabinet, block type or group name, or address 207.341" autocomplete="off">
+    <select id="sort" title="Order of the list"><option value="busy">Most values</option><option value="kks">By designation</option><option value="descr">By description</option><option value="key">By address (grouped by area and AP)</option><option value="ap">By AP</option><option value="cabinet">By cabinet</option></select><label class="hint" id="namedl"><input type="checkbox" id="named"> named only</label>
+    <div id="gbar" class="hidden"><div id="gname"></div><button class="alt" id="gback">‹ All groups</button><button class="alt" id="gchart">Chart members (first 12)</button></div>
     <div class="count" id="count"></div>
   </div>
   <div id="tags"></div>
 </aside>
 <section id="sigmain">
   <div class="bar"><button class="alt" id="reset">Full window</button><button class="alt" id="clear">Clear selection</button>
-  <label class="hint">From <input type="datetime-local" id="from" step="1"></label><label class="hint">to <input type="datetime-local" id="to" step="1"></label><button class="alt" id="apply">Show</button><span class="hint">Click up to 4 tags. Drag across a chart to zoom; all charts follow.</span><span class="hint" id="stat"></span></div>
+  <label class="hint">From <input type="datetime-local" id="from" step="1"></label><label class="hint">to <input type="datetime-local" id="to" step="1"></label><button class="alt" id="apply">Show</button><span class="seg"><button class="alt on" id="lsep" title="One chart per signal">Separate</button><button class="alt" id="lone" title="Analog and binary signals in one chart">One chart</button></span><span class="seg" title="What dragging across a chart does"><button class="alt on" id="dzoom">Drag zooms</button><button class="alt" id="dpan">Drag pans</button></span><span class="hint">Click up to 12 signals. Mouse wheel zooms around the pointer; arrow keys move, + and - zoom. All charts follow.</span><span class="hint" id="stat"></span></div>
   <div id="charts"><div class="empty">Select a tag on the left.</div></div>
   <h4 id="rawh" style="display:none;margin:14px 0 6px;color:var(--navy)">Raw records (first selected tag, current window, first 200)</h4>
   <div id="raw"></div>
@@ -149,4 +168,5 @@ header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;mi
 <script src="/events.js"></script>
 <script src="/explorer.js"></script>
 <script src="/import.js"></script>
+<script src="/stats.js"></script>
 </body></html>

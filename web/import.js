@@ -7,11 +7,11 @@
     const r = await fetch(u, { method: 'POST', headers: { 'x-av': '1', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({ error: r.statusText })); if (!r.ok) throw new Error(j.error); return j;
   };
-  const others = ['evside', 'evmain', 'sigside', 'sigmain', 'exmain'];
+  const others = ['evside', 'evmain', 'sigside', 'sigmain', 'exmain', 'stmain'];
   const show = () => {
     for (const id of others) $(id).classList.add('hidden');
     $('immain').classList.remove('hidden');
-    for (const id of ['tabSig', 'tabEv', 'tabEx']) $(id).classList.remove('on');
+    for (const id of ['tabSig', 'tabEv', 'tabEx', 'tabSt']) $(id).classList.remove('on');
     $('tabIm').classList.add('on');
     refresh();
   };

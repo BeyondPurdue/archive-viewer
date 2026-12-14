@@ -73,3 +73,34 @@ const dir2 = path.dirname(out);
 if (blocks.size) await con.run(`COPY b TO ${lit(path.join(dir2, '_blocks.parquet'))} (FORMAT parquet)`);
 if (conns.size) await con.run(`COPY c TO ${lit(path.join(dir2, '_connectors.parquet'))} (FORMAT parquet)`);
 console.log(`${blocks.size} block instances, ${conns.size} connector names -> ${dir2}`);
+// Signal groups of the extract (trend and log groups: bpr_gruppen with bpr_gru_sig, BdmGruppen.unl with BdmGru_Sig.unl):
+// group number, its plant designation, signal and text, and the members by automation processor, instance and I/O number.
+const groups = [], members = [];
+for (const [gf, mf] of [['bpr_gruppen.dat', 'bpr_gru_sig.dat'], ['BdmGruppen.unl', 'BdmGru_Sig.unl']]) {
+  const seen = new Set(groups.map((g) => g.gid));
+  for (const f of read(gf)) {
+    const gid = parseInt(f[3], 10); if (Number.isNaN(gid) || seen.has(gid)) continue;
+    // unload files escape a backslash or a field separator with a backslash
+    const un = (v) => (gf.endsWith('.unl') ? String(v || '').replace(/\\([\\|])/g, '$1') : String(v || '')).trim();
+    seen.add(gid); groups.push({ gid, kks: un(f[0]), sig: un(f[1]), text: un(f[2]), file: gf });
+  }
+  let pos = 0;
+  for (const f of read(mf)) {
+    const [gid, p, ap, inst, ea] = [f[0], f[2], f[3], f[4], f[5]].map((x) => parseInt(x, 10));
+    if ([gid, ap, inst, ea].some(Number.isNaN)) continue;
+    members.push({ gid, pos: p > 0 ? p : ++pos, ap, inst, ea });
+  }
+}
+if (groups.length) {
+  await con.run('CREATE TABLE g (gid INTEGER, kks VARCHAR, sig VARCHAR, text VARCHAR, file VARCHAR)');
+  const ag = await con.createAppender('g');
+  for (const x of groups) { ag.appendInteger(x.gid); for (const v of [x.kks, x.sig, x.text, x.file]) ag.appendVarchar(v); ag.endRow(); }
+  ag.closeSync();
+  await con.run('CREATE TABLE gm (gid INTEGER, pos INTEGER, ap SMALLINT, inst SMALLINT, ea SMALLINT)');
+  const am = await con.createAppender('gm');
+  for (const x of members) { am.appendInteger(x.gid); am.appendInteger(x.pos); for (const v of [x.ap, x.inst, x.ea]) am.appendSmallInt(v); am.endRow(); }
+  am.closeSync();
+  await con.run(`COPY (SELECT g.gid, g.kks, g.sig, g.text, g.file, m.pos, m.ap, m.inst, m.ea FROM g LEFT JOIN gm m USING (gid) ORDER BY g.gid, m.pos)
+    TO ${lit(path.join(dir2, '_groups.parquet'))} (FORMAT parquet)`);
+}
+console.log(`${groups.length} signal groups with ${members.length} members -> ${dir2}`);

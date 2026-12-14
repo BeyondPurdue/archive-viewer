@@ -64,11 +64,22 @@ async function load(name) {
     await c.run(`UPDATE names SET blockName = coalesce(names.blockName, b.blockName), cabinet = coalesce(nullif(names.cabinet, ''), b.cabinet),
       slot = coalesce(nullif(names.slot, ''), b.slot), descr = coalesce(nullif(trim(names.descr), ''), nullif(b.descr, ''), names.descr) FROM blocks b WHERE b.fb = names.fb AND b.ap = names.ap AND b.inst = names.inst`);
   }
+  // Signal groups of the extract (trend and log groups). Members are given by automation processor, instance and I/O
+  // number; they are matched to the archive's signals on those three.
+  const gfiles = all.filter((f) => path.basename(f) === '_groups.parquet');
+  await c.run(gfiles.length ? `CREATE TABLE groups AS SELECT DISTINCT ON (gid, pos, ap, inst, ea) * FROM read_parquet(${list(gfiles)})`
+    : 'CREATE TABLE groups (gid INTEGER, kks VARCHAR, sig VARCHAR, text VARCHAR, file VARCHAR, pos INTEGER, ap SMALLINT, inst SMALLINT, ea SMALLINT)');
   await c.run(`CREATE TABLE tags AS
-  SELECT a.*, n.kks, n.sig, n.descr, n.unit, n.range FROM (
+  SELECT a.*, n.kks, n.sig, n.descr, n.unit, n.range, n.area, n.cabinet, n.slot, n.blockName FROM (
     SELECT fb, ap, inst, ea, any_value(k0) k0, any_value(fbtype) fbtype, any_value(sigtype) sigtype,
            count(*) n, min(val) vmin, max(val) vmax FROM ev GROUP BY ALL) a
   LEFT JOIN names n USING (fb, ap, inst, ea)`);
+  await c.run(`CREATE TABLE gmem AS SELECT g.gid, g.pos, t.fb, t.ap, t.inst, t.ea FROM groups g JOIN tags t USING (ap, inst, ea)`);
+  // one search text per signal: designation, signal, description, functional area, cabinet, block type and group names
+  await c.run(`CREATE TABLE hay AS WITH gt AS (SELECT m.fb, m.ap, m.inst, m.ea, string_agg(DISTINCT concat_ws(' ', g.kks, g.sig, g.text), ' ') gtxt
+      FROM gmem m JOIN (SELECT DISTINCT gid, kks, sig, text FROM groups) g USING (gid) GROUP BY ALL)
+    SELECT t.fb, t.ap, t.inst, t.ea, concat_ws(' ', t.kks, t.sig, t.descr, t.range, t.area, t.cabinet, t.slot, t.blockName, gt.gtxt) txt
+    FROM tags t LEFT JOIN gt USING (fb, ap, inst, ea)`);
   // archive windows from the file headers (records older than a window are last values carried in)
   const kv = (await c.runAndReadAll(`SELECT decode(key), decode(value) FROM parquet_kv_metadata(${list(files)})`)).getRows();
   const ws = kv.filter(([k]) => k === 'window_start_unix').map(([, v]) => Number(v) * 1000);
@@ -183,20 +194,37 @@ async function api(url) {
   if (url.pathname === '/api/info') return { plant, rows: num(win[2]), from: num(win[0]), to: num(win[1]), files: dataFiles.length, tags: counts[1], named: counts[2], events: nSoe };
   if (url.pathname === '/api/tags') {
     const term = (s.get('q') || '').trim();
-    const sel = `SELECT fb, ap, inst, ea, k0, fbtype, sigtype, n, vmin, vmax, kks, sig, descr, unit, range FROM tags`;
-    const sort = s.get('sort') === 'key' ? 'fb, ap, inst, ea' : s.get('sort') === 'kks' ? 'kks NULLS LAST, sig' : 'n DESC';
+    const sel = `SELECT t.fb, t.ap, t.inst, t.ea, t.k0, t.fbtype, t.sigtype, t.n, t.vmin, t.vmax, t.kks, t.sig, t.descr, t.unit, t.range, t.area, t.cabinet, t.slot, t.blockName
+      FROM tags t JOIN hay h USING (fb, ap, inst, ea)`;
+    const SORT = { busy: 't.n DESC', kks: 't.kks NULLS LAST, t.sig', key: 't.fb, t.ap, t.inst, t.ea', ap: 't.ap, t.fb, t.inst, t.ea',
+      cabinet: "nullif(t.cabinet, '') NULLS LAST, t.slot, t.fb, t.ap, t.inst, t.ea", descr: "nullif(trim(t.descr), '') NULLS LAST, t.kks" };
+    let sort = SORT[s.get('sort')] || SORT.busy;
     let where = 'TRUE', params = [];
     if (/^[-\d.\s/]+$/.test(term)) {
       params = term.split(/[.\s/]+/).filter(Boolean).map(Number).slice(0, 4);
-      where = params.map((_, i) => `${['fb', 'ap', 'inst', 'ea'][i]} = ?`).join(' AND ') || 'TRUE';
+      where = params.map((_, i) => `t.${['fb', 'ap', 'inst', 'ea'][i]} = ?`).join(' AND ') || 'TRUE';
     } else if (term) {
-      params = term.split(/\s+/).slice(0, 4).map((w) => `%${w}%`);
-      where = params.map(() => `(kks || ' ' || coalesce(sig, '') || ' ' || coalesce(descr, '')) ILIKE ?`).join(' AND ');
+      params = term.split(/\s+/).slice(0, 6).map((w) => `%${w}%`);
+      where = params.map(() => 'h.txt ILIKE ?').join(' AND ');
     }
-    const named = s.get('named') === '1' ? ' AND kks IS NOT NULL' : '';
-    const rows = (await q(`${sel} WHERE ${where}${named} ORDER BY ${sort} LIMIT 300`, params)).map((r) => [...r, classLetters(r[4])]);
-    const total = (await q(`SELECT count(*) FROM tags WHERE ${where}${named}`, params))[0][0];
+    const gid = s.get('group');
+    if (gid != null && gid !== '' && Number.isInteger(Number(gid))) { // members of one signal group, in the group's order
+      where += ' AND (t.fb, t.ap, t.inst, t.ea) IN (SELECT (fb, ap, inst, ea) FROM gmem WHERE gid = ?)'; params.push(Number(gid));
+      if (!s.get('sort')) sort = `(SELECT min(pos) FROM gmem m WHERE m.gid = ${Number(gid)} AND m.fb = t.fb AND m.ap = t.ap AND m.inst = t.inst AND m.ea = t.ea)`;
+    }
+    const named = s.get('named') === '1' ? ' AND t.kks IS NOT NULL' : '';
+    const lim = Math.min(Math.max(Number(s.get('limit') || 300), 1), 1000);
+    const rows = (await q(`${sel} WHERE ${where}${named} ORDER BY ${sort} LIMIT ${lim}`, params)).map((r) => [...r.slice(0, 15), classLetters(r[4]), ...r.slice(15)]);
+    const total = (await q(`SELECT count(*) FROM tags t JOIN hay h USING (fb, ap, inst, ea) WHERE ${where}${named}`, params))[0][0];
     return { total, rows };
+  }
+  if (url.pathname === '/api/groups') { // signal groups of the extract, with their members found in this archive
+    const term = (s.get('q') || '').trim();
+    const params = term ? term.split(/\s+/).slice(0, 4).map((w) => `%${w}%`) : [];
+    const where = params.length ? params.map(() => "concat_ws(' ', g.kks, g.sig, g.text, g.gid) ILIKE ?").join(' AND ') : 'TRUE';
+    const rows = await q(`SELECT g.gid, any_value(g.kks), any_value(g.sig), any_value(g.text), count(DISTINCT g.pos), count(DISTINCT (m.fb, m.ap, m.inst, m.ea))
+      FROM groups g LEFT JOIN gmem m ON m.gid = g.gid AND m.pos = g.pos WHERE ${where} GROUP BY g.gid ORDER BY 2, 4, 1 LIMIT 500`, params);
+    return { total: (await q('SELECT count(DISTINCT gid) FROM groups', []))[0][0], rows };
   }
   if (url.pathname === '/api/tag') {
     const m2 = tagRe.exec(s.get('tag') || ''); if (!m2) throw new Error('tag must be fb.ap.inst.ea');
@@ -254,27 +282,37 @@ function soeWhere(s) {
   const exact = tagRe.exec(term); // an address alone means exactly that signal
   if (exact) { where += ' AND e.fb = ? AND e.ap = ? AND e.inst = ? AND e.ea = ?'; params.push(...exact.slice(1, 5).map(Number)); term = ''; }
   if (term) for (const w of term.split(/\s+/).slice(0, 4)) {
-    where += ` AND (coalesce(n.kks, '') || ' ' || coalesce(n.sig, '') || ' ' || coalesce(n.descr, '') || ' ' || coalesce(n.range, '') || ' ' || e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea) ILIKE ?`;
+    where += ` AND (coalesce(h.txt, '') || ' ' || e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea) ILIKE ?`;
     params.push(`%${w}%`);
   }
   if (s.get('st') === '0' || s.get('st') === '1') { where += ' AND e.st = ?'; params.push(Number(s.get('st'))); }
   const cls = Number(s.get('cls') || 0); // event class bit mask, e.g. 2 = alarms, 6 = alarms and warnings
   if (Number.isInteger(cls) && cls > 0 && cls <= 0xffff) { where += ' AND (e.et & ?) <> 0'; params.push(cls); }
   if (s.get('bad') === '1') where += ' AND e.qc <> 0'; // only events with a quality code set
+  const gid = s.get('group'); // members of one signal group of the extract
+  if (gid != null && gid !== '' && Number.isInteger(Number(gid))) { where += ' AND (e.fb, e.ap, e.inst, e.ea) IN (SELECT (fb, ap, inst, ea) FROM gmem WHERE gid = ?)'; params.push(Number(gid)); }
+  // drill-down from the statistics: one functional area, AP, cabinet, block type or class group
+  for (const [k, col] of [['fb', 'e.fb'], ['apn', 'e.ap']]) { const v = s.get(k); if (v != null && v !== '' && Number.isInteger(Number(v))) { where += ` AND ${col} = ?`; params.push(Number(v)); } }
+  for (const [k, col] of [['cab', 'n.cabinet'], ['blk', 'n.blockName']]) { const v = s.get(k); if (v != null && v !== '') { if (v === '–') where += ` AND nullif(${col}, '') IS NULL`; else { where += ` AND ${col} = ?`; params.push(v); } } }
+  const cg = s.get('cg'); if (cg && /^[A-Z]$/.test(cg)) { where += ` AND (${GROUP_SQL}) = ?`; params.push(cg); }
   const tg = tagRe.exec(s.get('tag') || '');
   if (tg) { where += ' AND e.fb = ? AND e.ap = ? AND e.inst = ? AND e.ea = ?'; params.push(...tg.slice(1, 5).map(Number)); }
   return { where, params, from, to };
 }
-const soeFrom = 'soe e LEFT JOIN names n USING (fb, ap, inst, ea)';
+const soeFrom = 'soe e LEFT JOIN names n USING (fb, ap, inst, ea) LEFT JOIN hay h USING (fb, ap, inst, ea)';
 async function soeApi(p, s) {
   await soeReady;
   const { where, params, from, to } = soeWhere(s);
   if (p === '/api/soe') {
     const limit = Math.min(Math.max(Number(s.get('limit') || 500), 1), 5000), offset = Math.max(Number(s.get('offset') || 0), 0);
-    const order = s.get('order') === 'desc' ? 'DESC' : 'ASC';
+    const dir = s.get('order') === 'desc' || s.get('dir') === 'desc' ? 'DESC' : 'ASC';
+    // sort by any column of the list; ties keep time order
+    const SORT = { time: `e.ts ${dir}`, kks: `n.kks ${dir} NULLS LAST, n.sig ${dir}`, descr: `nullif(trim(n.descr), '') ${dir} NULLS LAST`, state: `e.st ${dir}`,
+      cls: `e.et ${dir}`, cause: `e.urs ${dir}`, quality: `e.qc ${dir}`, address: `e.fb ${dir}, e.ap ${dir}, e.inst ${dir}, e.ea ${dir}` };
+    const order = SORT[s.get('sort')] || SORT.time;
     const rows = (await q(`SELECT epoch_us(e.ts), strftime(e.ts, '%Y-%m-%d %H:%M:%S.%g'), e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea,
         n.kks, n.sig, n.descr, n.range, e.st, e.et, e.urs, e.qc, e.source
-      FROM ${soeFrom} WHERE ${where} ORDER BY e.ts ${order}, e.fb, e.ap, e.inst, e.ea LIMIT ${limit} OFFSET ${offset}`, params))
+      FROM ${soeFrom} WHERE ${where} ORDER BY ${order}, e.ts, e.fb, e.ap, e.inst, e.ea LIMIT ${limit} OFFSET ${offset}`, params))
       .map(([us, t, id, kks, sig, descr, range, st, et, urs, qc, source]) => [us, t, id, kks, sig, descr, range, st,
         classLetters(et), causeText(urs), qualityText(qc), source, classText(et), et, urs, qc]);
     const total = (await q(`SELECT count(*) FROM ${soeFrom} WHERE ${where}`, params))[0][0];
@@ -311,7 +349,7 @@ async function soeApi(p, s) {
   if (p === '/api/soe/timeline') { // one row per signal that changes in the window, ordered by its first change
     const lim = Math.min(Math.max(Number(s.get('limit') || 80), 1), 200);
     const sigs = await q(`SELECT e.fb, e.ap, e.inst, e.ea, any_value(n.kks), any_value(n.sig), any_value(n.descr), any_value(n.range), epoch_us(min(e.ts)) first, count(*),
-        mode(e.et) et FROM ${soeFrom} WHERE ${where} GROUP BY e.fb, e.ap, e.inst, e.ea ORDER BY first, e.fb, e.ap, e.inst, e.ea LIMIT ${lim}`, params);
+        mode(e.et) et, any_value(n.area), any_value(n.cabinet), any_value(n.slot), any_value(n.blockName) FROM ${soeFrom} WHERE ${where} GROUP BY e.fb, e.ap, e.inst, e.ea ORDER BY first, e.fb, e.ap, e.inst, e.ea LIMIT ${lim}`, params);
     if (!sigs.length) return { rows: [] };
     const keys = sigs.map((r) => `(${r.slice(0, 4).map(Number).join(', ')})`).join(', ');
     const inKeys = `(e.fb, e.ap, e.inst, e.ea) IN (${keys})`;
@@ -322,10 +360,36 @@ async function soeApi(p, s) {
       WHERE ${inKeys} AND e.ts < make_timestamp(? * 1000) GROUP BY ALL`, [from]);
     const pm = new Map(prev), cm = new Map();
     for (const [id, us, st] of ch) { if (!cm.has(id)) cm.set(id, []); cm.get(id).push([us, st]); }
-    return { rows: sigs.map(([fb, ap, inst, ea, kks, sig, descr, range, first, c, et]) => {
+    return { rows: sigs.map(([fb, ap, inst, ea, kks, sig, descr, range, first, c, et, area, cabinet, slot, block]) => {
       const id = `${fb}.${ap}.${inst}.${ea}`;
-      return { id, kks, sig, descr, range, first, n: c, et, grp: classGroup(et), cls: classLetters(et), before: pm.has(id) ? pm.get(id) : null, ch: cm.get(id) || [] };
+      return { id, fb, ap, kks, sig, descr, range, first, n: c, et, grp: classGroup(et), cls: classLetters(et), area, cabinet, slot, block,
+        before: pm.has(id) ? pm.get(id) : null, ch: cm.get(id) || [] };
     }), more: sigs.length === lim };
+  }
+  if (p === '/api/soe/stats') { // Pareto: binary state changes per signal, functional area, AP, cabinet, block type, group or class
+    const BY = {
+      signal: [`e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea`, `coalesce(any_value(n.kks) || ' ' || coalesce(any_value(n.sig), ''), any_value(e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea))`, 'any_value(n.descr)'],
+      area: ['e.fb::VARCHAR', `'Area ' || any_value(e.fb)`, 'any_value(n.area)'],
+      ap: ['e.ap::VARCHAR', `CASE WHEN any_value(e.ap) < 0 THEN 'operating level ' || any_value(e.ap) ELSE 'AP ' || any_value(e.ap) END`, 'NULL'],
+      cabinet: [`coalesce(nullif(n.cabinet, ''), '–')`, `coalesce(nullif(any_value(n.cabinet), ''), 'not in the extract')`, 'NULL'],
+      block: [`coalesce(nullif(n.blockName, ''), '–')`, `coalesce(nullif(any_value(n.blockName), ''), 'unknown block type')`, 'NULL'],
+      cls: [GROUP_SQL, GROUP_SQL.replace(/e\.et/g, 'any_value(e.et)'), 'NULL'],
+    };
+    const by = s.get('by') in BY || s.get('by') === 'group' ? s.get('by') : 'signal';
+    const total = (await q(`SELECT count(*), count(DISTINCT (e.fb, e.ap, e.inst, e.ea)) FROM ${soeFrom} WHERE ${where}`, params))[0];
+    if (by === 'group') { // a signal can sit in several groups: each group counts the changes of all its members
+      const rows = await q(`WITH x AS (SELECT e.fb, e.ap, e.inst, e.ea, count(*) c, count(*) FILTER (WHERE e.st = 1) c1, min(e.ts) t0, max(e.ts) t1
+          FROM ${soeFrom} WHERE ${where} GROUP BY ALL)
+        SELECT g.gid::VARCHAR, any_value(g.kks || ' ' || g.sig), any_value(g.text), sum(x.c), sum(x.c1), count(*), strftime(min(x.t0), '%Y-%m-%d %H:%M:%S'), strftime(max(x.t1), '%Y-%m-%d %H:%M:%S')
+        FROM x JOIN (SELECT DISTINCT gid, fb, ap, inst, ea FROM gmem) m USING (fb, ap, inst, ea) JOIN (SELECT DISTINCT gid, kks, sig, text FROM groups) g USING (gid)
+        GROUP BY g.gid ORDER BY 4 DESC LIMIT 300`, params);
+      return { by, total: total[0], signals: total[1], rows };
+    }
+    const [k, label, descr] = BY[by];
+    const rows = await q(`SELECT ${k} k, ${label}, ${descr}, count(*) c, count(*) FILTER (WHERE e.st = 1), count(DISTINCT (e.fb, e.ap, e.inst, e.ea)),
+        strftime(min(e.ts), '%Y-%m-%d %H:%M:%S'), strftime(max(e.ts), '%Y-%m-%d %H:%M:%S')
+      FROM ${soeFrom} WHERE ${where} GROUP BY k ORDER BY c DESC, k LIMIT 300`, params);
+    return { by, total: total[0], signals: total[1], rows };
   }
   if (p === '/api/soe.csv') { // the filtered list as a spreadsheet file, at most 200,000 rows
     const rows = (await q(`SELECT strftime(e.ts, '%Y-%m-%d %H:%M:%S.%g'), coalesce(n.kks, ''), coalesce(n.sig, ''), coalesce(n.descr, ''), e.st, coalesce(n.range, ''),
@@ -346,6 +410,7 @@ const files = {
   '/events.js': path.join(root, 'web', 'events.js'),
   '/explorer.js': path.join(root, 'web', 'explorer.js'),
   '/import.js': path.join(root, 'web', 'import.js'),
+  '/stats.js': path.join(root, 'web', 'stats.js'),
   '/uPlot.min.css': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.min.css'),
   '/uPlot.iife.min.js': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.iife.min.js'),
 };

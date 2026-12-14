@@ -6,6 +6,14 @@ Free reader for the long-term process archive of legacy DCS installations. Ready
 - Linux (x64): `Archive-Viewer-…-Linux-x64.tar.xz`. Unpack, run `./archive-viewer`.
 - `SHA256SUMS.txt`: checksums of the three files.
 
+**What is new in 0.5.0**
+- Signals tab: up to 12 signals; "One chart" shows analog signals (own scales, upper band) and binary signals (step lanes, lower band) together. Mouse wheel zooms around the pointer, drag zooms or pans, arrow keys move, + and - zoom. Each chart can be moved up, down or removed.
+- Signal list sorts by values, designation, description, address (with headings per functional area and AP), AP or cabinet. Search also finds cabinet, block type and signal group names.
+- Signal groups of the signal database extract (trend and log groups): search them, list their members, chart the members. Existing plants need the extract imported again to read the groups.
+- Events list: click a column header to sort.
+- SOE Explorer timeline: sort by designation, changes, first change or address, group by class, functional area, AP or cabinet, drag rows into your own order (kept in saved studies), mouse-wheel zoom, drag to pan, smooth moves.
+- New Statistics tab: Pareto chart and sortable table of state changes per signal, functional area, AP, cabinet, block type, signal group or class, with cumulative share and the 80 % line, CSV export; click a row to look closer.
+
 **What is new in 0.4.2**
 - One program: archives are imported in the browser, tab "Plants and import", with progress on the page. The same tab switches between plants. The separate "Decode Archive" launcher is gone.
 - Times no longer move with the computer's time zone (on computers not set to UTC the timeline drew bars over the names).
