@@ -22,21 +22,54 @@ for (const f of read('bpr_kennz.dat')) {
   const id = `${k[1]}.${k[2]}.${k[4]}.${k[5]}`;
   if (!rows.has(id)) { rows.set(id, { k, kks: f[8].trim(), sig: f[9].trim(), descr: '', unit: '', range: '', src: 'bpr_kennz' }); extra++; }
 }
-// Where a signal sits: functional area name (bpr_fktbereich) and the block's cabinet and slot (bpr_instanz).
+// Where a signal sits: functional area name (bpr_fktbereich) and the block instance (bpr_instanz, or bpr_om_instanz
+// where the extract has no bpr_instanz.dat): plant designation, text, block type, cabinet and slot.
 const area = new Map(read('bpr_fktbereich.dat').map((f) => [parseInt(f[0], 10), (f[1] || '').trim()]));
-const place = new Map(read('bpr_instanz.dat').map((f) => [`${parseInt(f[0], 10)}.${parseInt(f[3], 10)}`, [(f[9] || '').trim(), (f[10] || '').trim()]]));
+const typeName = new Map(read('bpr_typ.dat').map((f) => [parseInt(f[0], 10), (f[1] || '').trim()]));
+const blocks = new Map();
+for (const file of ['bpr_instanz.dat', 'bpr_om_instanz.dat']) for (const f of read(file)) {
+  const [fb, ap, inst, type] = [f[0], f[1], f[3], f[4]].map((x) => parseInt(x, 10));
+  if ([fb, ap, inst].some(Number.isNaN) || blocks.has(`${fb}.${ap}.${inst}`)) continue;
+  blocks.set(`${fb}.${ap}.${inst}`, { fb, ap, inst, type: Number.isNaN(type) ? -1 : type, kks: (f[7] || '').trim(), cab: (f[9] || '').trim(), slot: (f[10] || '').trim(), descr: (f[12] || '').trim() });
+}
+const byFbInst = new Map([...blocks.values()].map((b) => [`${b.fb}.${b.inst}`, b]));
+const place = (fb, ap, inst) => blocks.get(`${fb}.${ap}.${inst}`) || byFbInst.get(`${fb}.${inst}`);
+// connector names and texts per block type (bpr_typea: class, block type, connector, data type, ..., name, ..., text, ..., text for 1)
+const conns = new Map();
+for (const f of read('bpr_typea.dat')) {
+  const [type, ea] = [f[1], f[2]].map((x) => parseInt(x, 10));
+  if (!Number.isNaN(type) && !Number.isNaN(ea) && !conns.has(`${type}.${ea}`)) conns.set(`${type}.${ea}`, { type, ea, name: (f[5] || '').trim(), text: (f[7] || '').trim(), range: (f[10] || '').trim() });
+}
 const db = await DuckDBInstance.create(':memory:'); const con = await db.connect();
 await con.run(`CREATE TABLE t (fb SMALLINT, ap SMALLINT, inst SMALLINT, ea SMALLINT, k0 SMALLINT, fbtype SMALLINT, sigtype SMALLINT,
-  kks VARCHAR, sig VARCHAR, descr VARCHAR, unit VARCHAR, range VARCHAR, src VARCHAR, area VARCHAR, cabinet VARCHAR, slot VARCHAR)`);
+  kks VARCHAR, sig VARCHAR, descr VARCHAR, unit VARCHAR, range VARCHAR, src VARCHAR, area VARCHAR, cabinet VARCHAR, slot VARCHAR, blockName VARCHAR)`);
 const app = await con.createAppender('t');
 for (const r of rows.values()) {
   const [k0, fb, ap, , inst, ea, fbtype, sigtype] = r.k;
   for (const v of [fb, ap, inst, ea, k0, fbtype, sigtype]) app.appendSmallInt(v);
-  const [cab, slot] = place.get(`${fb}.${inst}`) || ['', ''];
-  for (const v of [r.kks, r.sig, r.descr, r.unit, r.range, r.src, area.get(fb) || '', cab, slot]) app.appendVarchar(v);
+  const b = place(fb, ap, inst) || { cab: '', slot: '', type: fbtype };
+  for (const v of [r.kks, r.sig, r.descr, r.unit, r.range, r.src, area.get(fb) || '', b.cab, b.slot, typeName.get(fbtype) || typeName.get(b.type) || '']) app.appendVarchar(v);
   app.endRow();
 }
 app.closeSync();
 fs.mkdirSync(path.dirname(out), { recursive: true });
-await con.run(`COPY t TO '${out.replace(/'/g, "''")}' (FORMAT parquet)`);
+const lit = (f) => `'${f.replace(/'/g, "''")}'`;
+await con.run(`COPY t TO ${lit(out)} (FORMAT parquet)`);
 console.log(`${rows.size} tag names (${rows.size - extra} from bpr_signal, ${extra} more from bpr_kennz) -> ${out}`);
+// block instances and connector names: the viewer names signals that the extract does not list from these
+await con.run(`CREATE TABLE b (fb SMALLINT, ap SMALLINT, inst SMALLINT, fbtype SMALLINT, kks VARCHAR, descr VARCHAR, area VARCHAR, cabinet VARCHAR, slot VARCHAR, blockName VARCHAR)`);
+const ab = await con.createAppender('b');
+for (const x of blocks.values()) {
+  for (const v of [x.fb, x.ap, x.inst, x.type]) ab.appendSmallInt(v);
+  for (const v of [x.kks, x.descr, area.get(x.fb) || '', x.cab, x.slot, typeName.get(x.type) || '']) ab.appendVarchar(v);
+  ab.endRow();
+}
+ab.closeSync();
+await con.run(`CREATE TABLE c (fbtype SMALLINT, ea SMALLINT, name VARCHAR, text VARCHAR, range VARCHAR)`);
+const ac = await con.createAppender('c');
+for (const x of conns.values()) { ac.appendSmallInt(x.type); ac.appendSmallInt(x.ea); for (const v of [x.name, x.text, x.range]) ac.appendVarchar(v); ac.endRow(); }
+ac.closeSync();
+const dir2 = path.dirname(out);
+if (blocks.size) await con.run(`COPY b TO ${lit(path.join(dir2, '_blocks.parquet'))} (FORMAT parquet)`);
+if (conns.size) await con.run(`COPY c TO ${lit(path.join(dir2, '_connectors.parquet'))} (FORMAT parquet)`);
+console.log(`${blocks.size} block instances, ${conns.size} connector names -> ${dir2}`);

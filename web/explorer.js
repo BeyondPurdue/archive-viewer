@@ -196,9 +196,10 @@
       ['Automation processor', Number(ap) < 0 ? `${ap} (computed at the operating level)` : `AP ${ap}`],
       ['Cabinet and slot', t.cabinet ? `${t.cabinet} ${t.slot || ''}` : 'not in the signal database extract'],
       ['Block instance and I/O number', `${inst} · ${ea}`],
-      ['Block type and data type', `${t.blockType ?? '–'} · ${t.dataType || '–'}`],
+      ['Block type and data type', `${t.blockType ?? '–'}${t.blockName ? ` ${t.blockName}` : ''} · ${t.dataType || '–'}`],
     ];
-    c.innerHTML = `<button class="alt x" id="xcx">Close</button><h3>${esc(label)} <span>(${id})</span></h3><div class="hint">${esc(t.descr || 'no description in the signal database extract')}</div>
+    if (t.derived) lines.unshift(['Name', `from the block instance: the signal database extract does not list this signal; ${/^#/.test(t.sig || '') ? `output ${ea} has no connector name` : `connector ${t.sig}`}`]);
+    c.innerHTML = `<button class="alt x" id="xcx">Close</button><h3>${esc(label)} <span>(${id})</span></h3><div class="hint">${esc(t.descr || 'no description in the signal database extract')}${t.derived ? ' (text of the block instance)' : ''}</div>
       <div class="big" style="color:${COL[g]}">${total.toLocaleString()}×</div><div class="hint">state changes over the whole archive, ${fmt(a).slice(0, 10)} – ${fmt(b).slice(0, 10)}</div>
       <div id="xcbars" class="bars"></div><div class="xaxis2"><span>${fmt(a).slice(0, 10)}</span><span>${fmt(b).slice(0, 10)}</span></div>
       <div class="hint" style="margin:4px 0 8px">A signal that changes once at a trip differs from one that has been changing for years.</div>

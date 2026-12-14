@@ -63,14 +63,14 @@ jobs:
           [ "$(uname -m)" = arm64 ] || { echo "expected Apple Silicon runner"; exit 1; }
           (cd dist && ditto -c -k --keepParent "Archive Viewer" "../out/Archive-Viewer-$V-macOS-AppleSilicon.zip")
           rm -rf /tmp/unz && mkdir /tmp/unz && ditto -x -k out/*.zip /tmp/unz && node tools/check-package.mjs "/tmp/unz/Archive Viewer"
-          bash -n "/tmp/unz/Archive Viewer/Archive Viewer.command" && bash -n "/tmp/unz/Archive Viewer/Decode Archive.command"
+          bash -n "/tmp/unz/Archive Viewer/Archive Viewer.command"
       - name: Linux tar.xz
         if: runner.os == 'Linux'
         run: |
           mkdir -p out
           tar -C dist -cJf "out/Archive-Viewer-$V-Linux-x64.tar.xz" "Archive Viewer"
           rm -rf /tmp/unt && mkdir /tmp/unt && tar -C /tmp/unt -xJf out/*.tar.xz && node tools/check-package.mjs "/tmp/unt/Archive Viewer"
-          sh -n "/tmp/unt/Archive Viewer/archive-viewer" && sh -n "/tmp/unt/Archive Viewer/decode-archive"
+          sh -n "/tmp/unt/Archive Viewer/archive-viewer"
       - run: ls -l out
       - uses: actions/upload-artifact@v4
         with: { name: '${{ matrix.name }}', path: out/*, compression-level: 0 }

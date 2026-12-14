@@ -28,11 +28,12 @@ for (const f of fs.readdirSync(path.join(root, 'packaging', dir))) {
 }
 const v = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const how = {
-  win32: ['Start "Archive Viewer" from the Start menu or the desktop.', 'To read your own archive: start "Decode Archive" and choose a copy of an archive disk folder.'],
-  darwin: ['Double-click "Archive Viewer.command". To read your own archive: double-click "Decode Archive.command".',
+  win32: ['Start "Archive Viewer" from the Start menu or the desktop.', 'To read your own archive: in the browser, tab "Plants and import", choose a copy of an archive disk folder.'],
+  darwin: ['Copy this folder to your computer first (for example Applications or Downloads), not into a cloud drive folder.',
+    'Double-click "Archive Viewer.command". To read your own archive: in the browser, tab "Plants and import".',
     'If macOS refuses to open it: System Settings, Privacy & Security, "Open Anyway".',
     'Or in Terminal, in this folder: xattr -dr com.apple.quarantine . and then ./"Archive Viewer.command"'],
-  linux: ['Run ./archive-viewer in this folder. To read your own archive: ./decode-archive'],
+  linux: ['Run ./archive-viewer in this folder. To read your own archive: in the browser, tab "Plants and import".'],
 }[process.platform];
 fs.writeFileSync(path.join(stage, 'README.txt'), [`Archive Viewer ${v} - Beyond Purdue (https://www.beyondpurdue.com/archive-viewer/)`, '', ...how, '',
   'The browser opens at http://127.0.0.1:8080 (or the next free port). Keep the window open while you use it; close it to stop.',

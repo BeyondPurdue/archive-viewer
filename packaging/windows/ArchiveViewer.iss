@@ -44,11 +44,10 @@ Source: "icon.ico"; DestDir: "{app}"
 Name: "{userdocs}\Archive Viewer"
 [Icons]
 Name: "{group}\Archive Viewer"; Filename: "{app}\Archive Viewer.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"
-Name: "{group}\Decode Archive"; Filename: "{app}\Decode Archive.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"
 Name: "{group}\Archive Viewer data folder"; Filename: "{userdocs}\Archive Viewer"
 Name: "{group}\Uninstall Archive Viewer"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Archive Viewer"; Filename: "{app}\Archive Viewer.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
 [Run]
 Filename: "{app}\Archive Viewer.cmd"; Description: "Start Archive Viewer now"; Flags: postinstall nowait skipifsilent shellexec
 [Messages]
-FinishedLabel=Archive Viewer is installed. Start "Decode Archive" to read your own archive disk. Your data is kept in Documents\Archive Viewer and stays there if you uninstall the program.
+FinishedLabel=Archive Viewer is installed. To read your own archive disk, open the tab "Plants and import" in the viewer. Your data is kept in Documents\Archive Viewer and stays there if you uninstall the program.

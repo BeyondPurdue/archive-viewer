@@ -1,10 +1,16 @@
 Free reader for the long-term process archive of legacy DCS installations. Ready-to-run packages: Node.js and DuckDB are included, nothing else to install. Each package was started and checked end to end on its own system before publishing.
 
 **Downloads**
-- Windows 10/11 (x64): `Archive-Viewer-…-Windows-x64-Setup.exe`. Per-user install, no administrator rights. Start menu: "Archive Viewer" and "Decode Archive".
+- Windows 10/11 (x64): `Archive-Viewer-…-Windows-x64-Setup.exe`. Per-user install, no administrator rights. Start menu: "Archive Viewer".
 - macOS (Apple Silicon): `Archive-Viewer-…-macOS-AppleSilicon.zip`. Unzip, double-click `Archive Viewer.command`. If macOS blocks it: System Settings, Privacy & Security, "Open Anyway", or in Terminal inside the folder: `xattr -dr com.apple.quarantine .`
 - Linux (x64): `Archive-Viewer-…-Linux-x64.tar.xz`. Unpack, run `./archive-viewer`.
 - `SHA256SUMS.txt`: checksums of the three files.
+
+**What is new in 0.4.2**
+- One program: archives are imported in the browser, tab "Plants and import", with progress on the page. The same tab switches between plants. The separate "Decode Archive" launcher is gone.
+- Times no longer move with the computer's time zone (on computers not set to UTC the timeline drew bars over the names).
+- Signals that the signal database extract does not list by name are named from their block instance: plant designation, instance text, block type, cabinet and slot.
+- SOE Explorer: home with events at a glance coloured by class, saved studies, trip candidates, a timeline grouped by class and a signal card.
 
 **What is new in 0.4.0**
 - Binary signals decode correctly: the state comes from the flag byte, not from the unused value field. Binary charts show 0/1 steps with the signal's text.

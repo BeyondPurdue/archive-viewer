@@ -30,7 +30,7 @@ table{border-collapse:collapse;width:100%;background:#fff;font-size:12px}
 th,td{border-bottom:1px solid #eee;padding:4px 8px;text-align:left;font-family:ui-monospace,Menlo,monospace}
 th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
 .empty{color:var(--muted);padding:40px;text-align:center}
-.tabs{display:flex;gap:4px;margin-left:12px}.tabs button{background:transparent;border:1px solid #6d84a3;color:#dfe6ef;padding:4px 12px}.tabs button.on{background:var(--orange);border-color:var(--orange);color:#fff}
+.tabs{display:flex;gap:4px;margin-left:12px}.tabs button{background:transparent;border:1px solid #6d84a3;color:#dfe6ef;padding:4px 12px}.tabs button.on{background:var(--orange);border-color:var(--orange);color:#fff}.tabs button:disabled{opacity:.4;cursor:default}
 .hidden{display:none!important}
 #evside h4{margin:10px 10px 4px;font-size:12px;color:var(--navy);text-transform:uppercase;letter-spacing:.04em}
 #evside .it{padding:6px 10px;border-bottom:1px solid #f0ebe0;cursor:pointer;font-size:12px}#evside .it:hover{background:#f6f1e6}
@@ -68,8 +68,16 @@ th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
 #xcard .big{font:700 34px system-ui;margin-top:8px}.bars{position:relative;height:90px;border-bottom:1px solid var(--line);margin-top:8px}.xaxis2{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
 #xcard .kv{display:flex;gap:10px;padding:5px 0;border-top:1px solid #f0ebe0;font-size:13px}#xcard .kv span{width:190px;color:var(--muted);flex:none}#xcard .kv b{font-weight:600}
 header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#immain{background:var(--cream)}.imwrap{max-width:1000px}
+.imcard{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:14px}.imcard h3{margin:0 0 4px;font-size:15px;color:var(--navy)}
+#implants .it{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid #f0ebe0}#implants .it:first-child{margin-top:8px}#implants b{font-family:ui-monospace,Menlo,monospace;color:var(--navy);min-width:140px}
+#implants span{color:var(--muted);font-size:13px;flex:1}#implants em{font-style:normal;color:var(--orange);font-weight:600;font-size:13px}#implants .cur b{color:var(--orange)}
+.imrow{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}.imrow>span{width:210px;font-weight:600;color:var(--navy);font-size:13px}.imrow small{font-weight:400;color:var(--muted)}
+.imrow input{flex:1;min-width:260px;padding:7px 9px;border:1px solid var(--line);border-radius:6px;font:13px ui-monospace,Menlo,monospace}.imrow i{font-style:normal}
+.imtrack{height:10px;background:#efe9dc;border-radius:5px;overflow:hidden;margin:6px 0}#imbar{height:100%;width:0;transition:width .4s}
+#imstate{font-size:13px;margin:4px 0}#imstate button{margin-left:8px}#imlog{background:#1f2933;color:#d7dee6;font:11px/1.45 ui-monospace,Menlo,monospace;padding:8px 10px;border-radius:6px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 </style></head><body>
-<header><h1>Archive Viewer</h1><span id="info">loading</span><span class="tabs"><button class="on" id="tabSig">Signals</button><button id="tabEv">Events (SOE)</button><button id="tabEx">SOE Explorer</button></span><span style="margin-left:auto">lab prototype, read-only, times in UTC</span></header>
+<header><h1>Archive Viewer</h1><span id="info">loading</span><span class="tabs"><button class="on" id="tabSig">Signals</button><button id="tabEv">Events (SOE)</button><button id="tabEx">SOE Explorer</button><button id="tabIm">Plants and import</button></span><span style="margin-left:auto">lab prototype, read-only, times in UTC</span></header>
 <main>
 <aside id="evside" class="hidden">
   <h4>Busiest minutes</h4><div class="hint" style="padding:0 10px 4px">Most binary signals changing within one minute. Often trips or upsets; check them.</div><div id="bursts"></div>
@@ -106,6 +114,20 @@ header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;mi
   </div>
   <div id="xdim" class="hidden"></div><div id="xcard" class="hidden"></div>
 </section>
+<section id="immain" class="hidden">
+  <div class="imwrap">
+  <div class="imcard"><h3>Plants</h3><div class="hint">Decoded archives in your data folder <code id="imdir"></code>. One plant is open at a time.</div><div id="implants"></div></div>
+  <div class="imcard"><h3>Import an archive</h3>
+    <div class="hint">Decodes a copy of an archive disk on this computer and adds it to a plant. The source folder is only read. Decoding takes about one second per archive file.</div>
+    <label class="imrow"><span>1. Archive disk folder</span><input id="imsrc" placeholder="a copy of a disk folder (for example d1001) or of one TAV folder" autocomplete="off" spellcheck="false"><button class="alt" id="imchs">Choose folder…</button></label>
+    <label class="imrow"><span>2. Plant name</span><input id="implant" placeholder="short name, letters and digits" autocomplete="off" spellcheck="false" maxlength="40"><i class="hint">Disks of the same plant go under the same name.</i></label>
+    <label class="imrow"><span>3. Signal database extract <small>(optional)</small></span><input id="imnames" placeholder="folder with bpr_signal.dat and bpr_kennz.dat" autocomplete="off" spellcheck="false"><button class="alt" id="imchn">Choose folder…</button></label>
+    <div class="hint" style="margin:2px 0 8px 220px">For names only, leave step 1 empty and give the name of a plant that is already decoded. On a Mac, a folder in a cloud drive must be downloaded to this computer first.</div>
+    <div class="bar" style="margin-left:220px"><button id="imgo">Start import</button><button class="alt hidden" id="imstop">Stop</button><span class="hint" id="immsg" style="color:#b3261e"></span></div>
+    <div id="improg" class="hidden"><div class="imtrack"><div id="imbar"></div></div><div id="imstate"></div><pre id="imlog"></pre></div>
+  </div>
+  </div>
+</section>
 <aside id="sigside">
   <div class="search">
     <input id="q" placeholder="Search plant designation or description, or address 207.341" autocomplete="off">
@@ -126,4 +148,5 @@ header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;mi
 <script src="/app.js"></script>
 <script src="/events.js"></script>
 <script src="/explorer.js"></script>
+<script src="/import.js"></script>
 </body></html>

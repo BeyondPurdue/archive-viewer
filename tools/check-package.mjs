@@ -29,6 +29,8 @@ try {
   assert.match(await (await fetch(base + '/')).text(), /Archive Viewer/);
   assert.match(await (await fetch(base + '/events.js')).text(), /api\/soe/);
   assert.match(await (await fetch(base + '/explorer.js')).text(), /classhist/);
+  assert.match(await (await fetch(base + '/import.js')).text(), /api\/import/);
+  const pl = await get('/api/plants'); assert.equal(pl.plants.length, 1); assert.equal(pl.job.state, 'idle');
   assert.equal(await raw('evil.example:' + port), 403);
   assert.ok(fs.existsSync(path.join(tmp, 'data', 'demo', '_tags.parquet')));
   console.log(`package OK on ${process.platform}-${process.arch}: ${info.rows} values, ${info.files} files, runtime ${node}`);

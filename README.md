@@ -17,11 +17,11 @@ Do not attach real archive files, plant names, signal lists or screenshots of re
 
 Ready-to-run packages are on the [Releases page](https://github.com/BeyondPurdue/archive-viewer/releases/latest). Node.js and DuckDB are included.
 
-- **Windows 10/11 (x64):** `Archive-Viewer-<version>-Windows-x64-Setup.exe`. Installs for your user only, no administrator rights. Start menu: "Archive Viewer" and "Decode Archive".
+- **Windows 10/11 (x64):** `Archive-Viewer-<version>-Windows-x64-Setup.exe`. Installs for your user only, no administrator rights. Start menu: "Archive Viewer".
 - **macOS (Apple Silicon):** `Archive-Viewer-<version>-macOS-AppleSilicon.zip`. Unzip, then double-click `Archive Viewer.command`. If macOS blocks it: System Settings, Privacy & Security, "Open Anyway". Or in Terminal, inside the unzipped folder: `xattr -dr com.apple.quarantine .`
-- **Linux (x64):** `Archive-Viewer-<version>-Linux-x64.tar.xz`. Unpack, then `./archive-viewer` (or `./decode-archive` for your own disk).
+- **Linux (x64):** `Archive-Viewer-<version>-Linux-x64.tar.xz`. Unpack, then `./archive-viewer`.
 
-The first start opens a synthetic demo plant in your browser. "Decode Archive" asks for a copy of an archive disk folder, a short plant name and, optionally, the signal database extract folder; then the viewer opens with your data. Data is kept in `Documents/Archive Viewer`.
+The first start opens a synthetic demo plant in your browser. To read your own disk, open the tab "Plants and import": choose a copy of an archive disk folder, give a short plant name and, optionally, choose the signal database extract folder. The import runs on your computer with progress on the page; then the viewer opens with your data. The same tab switches between plants. Data is kept in `Documents/Archive Viewer`.
 
 ## From source (macOS, Linux, Windows)
 
@@ -41,7 +41,7 @@ On macOS you can also double-click `Archive Viewer.command` (first time: right-c
     node bin/bdm.mjs <folder with bpr_signal.dat and bpr_kennz.dat> --out data/<name>/_tags.parquet
     npm start           # DATA_DIR=... PORT=... optional
 
-On macOS, `Decode Archive.command` asks for the folders.
+In the packages, the same import runs from the tab "Plants and import" in the browser.
 
 Output: `data/<plant>/<disk>/<TAV>.parquet`. Every file carries the decoder version, the source name and the SHA-256 of its source file. Names are never mixed between plants.
 
@@ -59,6 +59,7 @@ Output: `data/<plant>/<disk>/<TAV>.parquet`. Every file carries the decoder vers
 - Some signal types (-5 to -12) are not decoded yet. Event class, cause and quality codes are decoded; the address is functional area, automation processor, instance and I/O number.
 - The Events and SOE Explorer tabs show binary state changes from the process archive. Each record carries the signal's event class, the cause and a quality code, and the viewer decodes all three. Analog limit messages and operator commands are in the archive too, but these tabs do not list them yet.
 - Only archive files with header `PDA_003` have been tested.
+- Signals the signal database extract does not list by name (block outputs) are named from the block instance (`bpr_instanz` or `bpr_om_instanz`) and the connector names of the block type (`bpr_typea`). Where the extract has no connector name, the output shows as `#<I/O number>`; the card marks these names as derived.
 
 ## Measured
 

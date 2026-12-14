@@ -65,6 +65,12 @@ $('clear').onclick = () => { sel = []; loadTags(); draw(); };
 window.onresize = () => { clearTimeout(deb); deb = setTimeout(draw, 300); };
 (async () => {
   [info] = await get('/api/info');
+  if (!info.plant) { // nothing decoded yet: only the import tab
+    $('info').textContent = 'no plant yet: import an archive';
+    for (const id of ['tabSig', 'tabEv', 'tabEx']) $(id).disabled = true;
+    return window.av.showImport();
+  }
+  if (new URLSearchParams(location.search).get('view') === 'import') setTimeout(() => window.av.showImport());
   $('info').textContent = `${info.plant} · ${info.files} archive file(s) · ${info.rows.toLocaleString()} values · ${info.tags.toLocaleString()} tags, ${info.named.toLocaleString()} named · ${info.events == null ? 'binary events being prepared' : `${info.events.toLocaleString()} binary events`} · ${fmt(info.from)} – ${fmt(info.to)} UTC`;
   window.dispatchEvent(new Event('av-info'));
   await loadTags();

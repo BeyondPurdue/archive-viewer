@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DuckDBInstance } from '@duckdb/node-api';
+import { spawn } from 'node:child_process';
+import { chooseFolder } from '../lib/dialog.mjs';
 import { classLetters, classText, causeText, qualityText, classGroup, GROUPS, GROUP_SQL, DATA_TYPE } from '../lib/codes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -17,57 +19,150 @@ async function openBrowser(u) {
 const walk = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.parquet') ? [path.join(d, e.name)] : []) : []);
 // One plant at a time: archive addresses are only unique within a plant, so names must never be joined across plants.
-const plants = fs.existsSync(dataDir) ? fs.readdirSync(dataDir, { withFileTypes: true }).filter((e) => e.isDirectory()
-  && walk(path.join(dataDir, e.name)).some((f) => !path.basename(f).startsWith('_'))).map((e) => e.name) : [];
+const isPlant = (n) => walk(path.join(dataDir, n)).some((f) => !path.basename(f).startsWith('_'));
+const listPlants = () => (fs.existsSync(dataDir) ? fs.readdirSync(dataDir, { withFileTypes: true }).filter((e) => e.isDirectory() && isPlant(e.name)).map((e) => e.name) : []);
 const newest = (pl) => Math.max(...walk(path.join(dataDir, pl)).map((f) => fs.statSync(f).mtimeMs));
-const plant = process.env.PLANT || [...plants].sort((a, b) => (a === 'demo') - (b === 'demo') || newest(b) - newest(a))[0];
-if (plant && !plants.includes(plant)) { console.error(`plant '${plant}' not found under ${dataDir} (have: ${plants.join(', ') || 'none'})`); process.exit(1); }
-if (plants.length > 1) console.log(`plants found: ${plants.join(', ')}; showing '${plant}' (set PLANT=<name> to choose)`);
-const all = plant ? walk(path.join(dataDir, plant)) : [];
-const dataFiles = all.filter((f) => !path.basename(f).startsWith('_'));
-const nameFiles = all.filter((f) => path.basename(f) === '_tags.parquet');
-if (!dataFiles.length) { console.error(`no decoded archive files under ${dataDir}; run bin/decode.mjs first`); process.exit(1); }
 const list = (fs_) => '[' + fs_.map((f) => `'${f.replace(/'/g, "''")}'`).join(',') + ']';
 
-const t0 = Date.now();
-const db = await DuckDBInstance.create(':memory:');
-const con = await db.connect();
-// Binary signals: the state is flags bit 8 (files decoded before 0.4.0 carry leftover bytes in val, so derive it here too).
-await con.run(`CREATE VIEW ev AS SELECT * REPLACE (CASE WHEN sigtype = -3 THEN ((fl >> 8) & 1)::DOUBLE ELSE val END AS val)
-  FROM read_parquet(${list(dataFiles)})`);
-await con.run(nameFiles.length
-  ? `CREATE TABLE names AS SELECT DISTINCT ON (fb, ap, inst, ea) * FROM read_parquet(${list(nameFiles)})`
-  : `CREATE TABLE names (fb SMALLINT, ap SMALLINT, inst SMALLINT, ea SMALLINT, kks VARCHAR, sig VARCHAR, descr VARCHAR, unit VARCHAR, range VARCHAR)`);
-// columns added in 0.4.1 (functional area name, cabinet, slot): older name files lack them
-for (const c of ['area', 'cabinet', 'slot']) await con.run(`ALTER TABLE names ADD COLUMN IF NOT EXISTS ${c} VARCHAR`);
-await con.run(`CREATE TABLE tags AS
+// Times are stored as absolute instants; the session time zone is UTC so that comparisons with plain timestamps and
+// text output (strftime) never move by the computer's own time zone.
+let plant = null, dataFiles = [], nameFiles = [], db = null, con = null, soeCon = null, soeReady = Promise.resolve(), nSoe = null,
+  counts = [0, 0, 0], win = [0, 0, 0], loading = null;
+async function load(name) {
+  const t0 = Date.now();
+  const all = walk(path.join(dataDir, name));
+  const files = all.filter((f) => !path.basename(f).startsWith('_'));
+  if (!files.length) throw new Error(`no decoded archive files for plant '${name}'`);
+  const d = await DuckDBInstance.create(':memory:', { TimeZone: 'UTC' });
+  const c = await d.connect();
+  await c.run("SET TimeZone = 'UTC'");
+  // Binary signals: the state is flags bit 8 (files decoded before 0.4.0 carry leftover bytes in val, so derive it here too).
+  await c.run(`CREATE VIEW ev AS SELECT * REPLACE (CASE WHEN sigtype = -3 THEN ((fl >> 8) & 1)::DOUBLE ELSE val END AS val)
+  FROM read_parquet(${list(files)})`);
+  const nf = all.filter((f) => path.basename(f) === '_tags.parquet');
+  await c.run(nf.length
+    ? `CREATE TABLE names AS SELECT DISTINCT ON (fb, ap, inst, ea) * FROM read_parquet(${list(nf)}, union_by_name = true)`
+    : `CREATE TABLE names (fb SMALLINT, ap SMALLINT, inst SMALLINT, ea SMALLINT, kks VARCHAR, sig VARCHAR, descr VARCHAR, unit VARCHAR, range VARCHAR)`);
+  // columns added in 0.4.1 and 0.4.2: older name files lack them
+  for (const col of ['src', 'area', 'cabinet', 'slot', 'blockName']) await c.run(`ALTER TABLE names ADD COLUMN IF NOT EXISTS ${col} VARCHAR`);
+  // Signals the database extract does not list by name (block outputs): the block instance's plant designation and
+  // text (_blocks.parquet) with the connector name of the block type (_connectors.parquet), marked src = 'block'.
+  const bf = all.filter((f) => path.basename(f) === '_blocks.parquet'), cf = all.filter((f) => path.basename(f) === '_connectors.parquet');
+  if (bf.length) {
+    await c.run(`CREATE TABLE blocks AS SELECT DISTINCT ON (fb, ap, inst) * FROM read_parquet(${list(bf)})`);
+    await c.run(cf.length ? `CREATE TABLE conns AS SELECT DISTINCT ON (fbtype, ea) * FROM read_parquet(${list(cf)})`
+      : 'CREATE TABLE conns (fbtype SMALLINT, ea SMALLINT, name VARCHAR, text VARCHAR, range VARCHAR)');
+    await c.run(`INSERT INTO names BY NAME
+      SELECT k.fb, k.ap, k.inst, k.ea, b.kks, coalesce(nullif(cn.name, ''), '#' || k.ea) sig,
+             coalesce(nullif(cn.text, ''), b.descr) descr, '' unit, coalesce(cn.range, '') range, 'block' src,
+             b.area, b.cabinet, b.slot, b.blockName
+      FROM (SELECT DISTINCT fb, ap, inst, ea, fbtype FROM ev) k JOIN blocks b USING (fb, ap, inst)
+      LEFT JOIN conns cn ON cn.fbtype = k.fbtype AND cn.ea = k.ea
+      ANTI JOIN names x ON x.fb = k.fb AND x.ap = k.ap AND x.inst = k.inst AND x.ea = k.ea
+      WHERE b.kks <> ''`);
+    // block type name and place also for the named signals
+    await c.run(`UPDATE names SET blockName = coalesce(names.blockName, b.blockName), cabinet = coalesce(nullif(names.cabinet, ''), b.cabinet),
+      slot = coalesce(nullif(names.slot, ''), b.slot), descr = coalesce(nullif(trim(names.descr), ''), nullif(b.descr, ''), names.descr) FROM blocks b WHERE b.fb = names.fb AND b.ap = names.ap AND b.inst = names.inst`);
+  }
+  await c.run(`CREATE TABLE tags AS
   SELECT a.*, n.kks, n.sig, n.descr, n.unit, n.range FROM (
     SELECT fb, ap, inst, ea, any_value(k0) k0, any_value(fbtype) fbtype, any_value(sigtype) sigtype,
            count(*) n, min(val) vmin, max(val) vmax FROM ev GROUP BY ALL) a
   LEFT JOIN names n USING (fb, ap, inst, ea)`);
-// archive windows from the file headers (records older than a window are last values carried in)
-const kv = (await con.runAndReadAll(`SELECT decode(key), decode(value) FROM parquet_kv_metadata(${list(dataFiles)})`)).getRows();
-const ws = kv.filter(([k]) => k === 'window_start_unix').map(([, v]) => Number(v) * 1000);
-const we = kv.filter(([k]) => k === 'window_end_unix').map(([, v]) => Number(v) * 1000 + 999);
-// Sequence of events: binary state changes from part 3 of each archive file, duplicates between files removed, in time
-// order. Part 2 repeats the last known state of every binary signal at the start of each file; records found only there
-// are kept as snapshots (snap = true), used for the state carried into a window but never listed as events.
-// Built in the background on its own connection so the signal view starts at once; event requests wait for it.
-const soeCon = await db.connect();
-let nSoe = null;
-const soeReady = (async () => {
-  // et: event class bit mask (record bytes 0-1); urs: event cause (bytes 16-17; bytes 18-19 are padding);
-  // qc: 16-bit quality code (bytes 28-29). See lib/codes.mjs.
-  await soeCon.run(`CREATE TABLE soe AS SELECT ts, fb, ap, inst, ea, ((fl >> 8) & 1)::UTINYINT st, (k0::INTEGER & 65535) et,
+  // archive windows from the file headers (records older than a window are last values carried in)
+  const kv = (await c.runAndReadAll(`SELECT decode(key), decode(value) FROM parquet_kv_metadata(${list(files)})`)).getRows();
+  const ws = kv.filter(([k]) => k === 'window_start_unix').map(([, v]) => Number(v) * 1000);
+  const we = kv.filter(([k]) => k === 'window_end_unix').map(([, v]) => Number(v) * 1000 + 999);
+  const cnt = (await c.runAndReadAll(`SELECT count(*), (SELECT count(*) FROM tags), (SELECT count(kks) FROM tags) FROM ev`)).getRows()[0].map(Number);
+  // Sequence of events: binary state changes from part 3 of each archive file, duplicates between files removed, in time
+  // order. Part 2 repeats the last known state of every binary signal at the start of each file; records found only there
+  // are kept as snapshots (snap = true), used for the state carried into a window but never listed as events.
+  // Built in the background on its own connection so the signal view starts at once; event requests wait for it.
+  const sc = await d.connect();
+  await sc.run("SET TimeZone = 'UTC'");
+  // switch over only now, so requests during a reload keep using the previous plant
+  plant = name; dataFiles = files; nameFiles = nf; db = d; con = c; soeCon = sc; counts = cnt; nSoe = null;
+  win = [Math.min(...ws), Math.max(...we), cnt[0]];
+  console.log(`plant '${name}': ${files.length} archive file(s), ${cnt[0]} values, ${cnt[1]} tags (${cnt[2]} named) in ${Date.now() - t0} ms`);
+  soeReady = (async () => {
+    // et: event class bit mask (record bytes 0-1); urs: event cause (bytes 16-17; bytes 18-19 are padding);
+    // qc: 16-bit quality code (bytes 28-29). See lib/codes.mjs.
+    await sc.run(`CREATE TABLE soe AS SELECT ts, fb, ap, inst, ea, ((fl >> 8) & 1)::UTINYINT st, (k0::INTEGER & 65535) et,
     (cause & 65535)::INTEGER urs, (q::INTEGER | ((fl & 255)::INTEGER << 8)) qc, min(source) source, max(part) = 2 snap
-  FROM read_parquet(${list(dataFiles)}) WHERE sigtype = -3 AND part IN (2, 3) GROUP BY ts, fb, ap, inst, ea, st, et, urs, qc ORDER BY ts`);
-  nSoe = Number((await soeCon.runAndReadAll('SELECT count(*) FROM soe WHERE NOT snap')).getRows()[0][0]);
-  console.log(`${nSoe} binary events ready after ${Date.now() - t0} ms`);
-})();
-soeReady.catch((e) => console.error(`binary events not available: ${e.message}`));
-const counts = (await con.runAndReadAll(`SELECT count(*), (SELECT count(*) FROM tags), (SELECT count(kks) FROM tags) FROM ev`)).getRows()[0].map(Number);
-const win = [Math.min(...ws), Math.max(...we), counts[0]];
-console.log(`loaded ${dataFiles.length} archive file(s), ${counts[0]} values, ${counts[1]} tags (${counts[2]} named) in ${Date.now() - t0} ms`);
+  FROM read_parquet(${list(files)}) WHERE sigtype = -3 AND part IN (2, 3) GROUP BY ts, fb, ap, inst, ea, st, et, urs, qc ORDER BY ts`);
+    if (plant === name) nSoe = Number((await sc.runAndReadAll('SELECT count(*) FROM soe WHERE NOT snap')).getRows()[0][0]);
+    console.log(`${nSoe} binary events ready after ${Date.now() - t0} ms`);
+  })();
+  soeReady.catch((e) => console.error(`binary events not available: ${e.message}`));
+}
+const plants0 = listPlants();
+const first = process.env.PLANT || [...plants0].sort((a, b) => (a === 'demo') - (b === 'demo') || newest(b) - newest(a))[0];
+if (process.env.PLANT && !plants0.includes(first)) { console.error(`plant '${first}' not found under ${dataDir} (have: ${plants0.join(', ') || 'none'})`); process.exit(1); }
+if (plants0.length > 1) console.log(`plants found: ${plants0.join(', ')}; showing '${first}' (switch in the browser: Plants and import)`);
+if (first) await load(first); else console.log(`no decoded archive yet under ${dataDir}: import one in the browser`);
+
+// Import in the browser: the same decoder and name import as the command line, run as child processes of this server,
+// with progress for the page. One import at a time. Sources are only read; output goes to the data folder.
+const job = { state: 'idle', plant: null, step: '', done: 0, total: 0, lines: [], started: 0, ended: 0, child: null };
+const countArchives = (p) => { try { const st = fs.statSync(p); if (st.isFile()) return 1;
+  return fs.readdirSync(p, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? countArchives(path.join(p, e.name)) : /^l_proz$/i.test(e.name) ? 1 : 0), 0); } catch { return 0; } };
+const step = (label, script, args) => new Promise((ok, fail) => {
+  job.step = label;
+  const c = spawn(process.execPath, [path.join(root, script), ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  job.child = c;
+  const take = (d) => { for (const l of String(d).split(/\r?\n/).filter(Boolean)) {
+    job.lines.push(l); if (job.lines.length > 400) job.lines.splice(0, job.lines.length - 400);
+    if (/ rows, \d+ ms$/.test(l) || l.startsWith('FAILED ')) job.done++; } };
+  c.stdout.on('data', take); c.stderr.on('data', take);
+  c.on('error', fail);
+  c.on('close', (code) => { job.child = null; code === 0 ? ok() : fail(new Error(`${label} stopped (exit code ${code})`)); });
+});
+async function startImport({ src, plant: pl, names }) {
+  if (job.state === 'running') throw new Error('an import is already running');
+  pl = String(pl || '').replace(/[^A-Za-z0-9_-]/g, '');
+  if (!pl) throw new Error('give the plant a short name (letters and digits)');
+  src = src ? path.resolve(String(src)) : ''; names = names ? path.resolve(String(names)) : '';
+  if (!src && !names) throw new Error('choose an archive disk folder, a signal database extract folder, or both');
+  if (src && !fs.existsSync(src)) throw new Error(`archive folder not found: ${src}`);
+  if (names && !fs.existsSync(path.join(names, 'bpr_signal.dat')) && !fs.existsSync(path.join(names, 'bpr_kennz.dat')))
+    throw new Error(`no bpr_signal.dat or bpr_kennz.dat in ${names}`);
+  if (!src && !isPlant(pl)) throw new Error(`plant '${pl}' has no decoded archive yet: choose the archive disk folder too`);
+  const total = src ? countArchives(src) : 0;
+  if (src && !total) throw new Error(`no archive files (L_PROZ) found under ${src}. If the folder is in a cloud drive, make it available offline first.`);
+  Object.assign(job, { state: 'running', plant: pl, step: '', done: 0, total, lines: [], started: Date.now(), ended: 0 });
+  (async () => {
+    if (src) await step('decoding archive files', 'bin/decode.mjs', [src, '--out', dataDir, '--plant', pl]);
+    if (names) await step('importing signal names', 'bin/bdm.mjs', [names, '--out', path.join(dataDir, pl, '_tags.parquet')]);
+    job.step = 'opening the plant'; await load(pl);
+    Object.assign(job, { state: 'done', step: 'done', ended: Date.now() });
+  })().catch((e) => { job.lines.push(e.message); Object.assign(job, { state: 'failed', step: e.message, ended: Date.now() }); });
+  return jobInfo();
+}
+const jobInfo = () => ({ state: job.state, plant: job.plant, step: job.step, done: job.done, total: job.total, lines: job.lines.slice(-60),
+  seconds: job.started ? Math.round(((job.ended || Date.now()) - job.started) / 1000) : 0 });
+function plantsInfo() {
+  return listPlants().map((name) => { const fsz = walk(path.join(dataDir, name));
+    return { name, current: name === plant, files: fsz.filter((f) => !path.basename(f).startsWith('_')).length,
+      names: fsz.some((f) => path.basename(f) === '_tags.parquet'), mb: Math.round(fsz.reduce((n, f) => n + fs.statSync(f).size, 0) / 1e6), newest: newest(name) }; });
+}
+async function post(url, body) {
+  const s = url.searchParams;
+  if (url.pathname === '/api/choose') {
+    const what = s.get('what') === 'names' ? 'Choose the signal database extract folder (bpr_signal.dat, bpr_kennz.dat)' : 'Choose a copy of an archive disk folder (or one TAV folder)';
+    const p = await chooseFolder(what);
+    return p === undefined ? { path: null, noDialog: true } : { path: p };
+  }
+  if (url.pathname === '/api/import') return startImport(body || {});
+  if (url.pathname === '/api/import/stop') { if (job.child) job.child.kill(); return jobInfo(); }
+  if (url.pathname === '/api/plant') {
+    const name = s.get('name') || '';
+    if (!listPlants().includes(name)) throw new Error(`plant '${name}' not found`);
+    if (job.state === 'running') throw new Error('wait until the import has finished');
+    if (name !== plant) await load(name);
+    return { plant };
+  }
+  throw new Error('unknown endpoint');
+}
 
 const tagRe = /^(-?\d+)\.(-?\d+)\.(-?\d+)\.(-?\d+)$/;
 const num = (v) => (typeof v === 'bigint' ? Number(v) : v);
@@ -82,6 +177,9 @@ async function q(sql, params) {
 
 async function api(url) {
   const s = url.searchParams;
+  if (url.pathname === '/api/plants') return { dataDir, plants: plantsInfo(), job: jobInfo() };
+  if (url.pathname === '/api/import') return jobInfo();
+  if (!plant) { if (url.pathname === '/api/info') return { plant: null, dataDir }; throw new Error('no plant loaded yet: import an archive first'); }
   if (url.pathname === '/api/info') return { plant, rows: num(win[2]), from: num(win[0]), to: num(win[1]), files: dataFiles.length, tags: counts[1], named: counts[2], events: nSoe };
   if (url.pathname === '/api/tags') {
     const term = (s.get('q') || '').trim();
@@ -102,11 +200,11 @@ async function api(url) {
   }
   if (url.pathname === '/api/tag') {
     const m2 = tagRe.exec(s.get('tag') || ''); if (!m2) throw new Error('tag must be fb.ap.inst.ea');
-    const r = await q(`SELECT t.kks, t.sig, t.descr, t.unit, t.range, t.n, t.sigtype, t.k0, t.fbtype, n.area, n.cabinet, n.slot
+    const r = await q(`SELECT t.kks, t.sig, t.descr, t.unit, t.range, t.n, t.sigtype, t.k0, t.fbtype, n.area, n.cabinet, n.slot, n.src, n.blockName
       FROM tags t LEFT JOIN names n USING (fb, ap, inst, ea) WHERE t.fb = ? AND t.ap = ? AND t.inst = ? AND t.ea = ?`, m2.slice(1, 5).map(Number));
-    const [kks, sig, descr, unit, range, n, sigtype, k0, fbtype, area, cabinet, slot] = r[0] || [];
+    const [kks, sig, descr, unit, range, n, sigtype, k0, fbtype, area, cabinet, slot, src, blockName] = r[0] || [];
     return r[0] ? { kks, sig, descr, unit, range, n, bin: sigtype === -3, cls: classLetters(k0), clsText: classText(k0), grp: classGroup(k0),
-      sigtype, dataType: DATA_TYPE[sigtype] || String(sigtype), blockType: fbtype, area, cabinet, slot } : {};
+      sigtype, dataType: DATA_TYPE[sigtype] || String(sigtype), blockType: fbtype, blockName, area, cabinet, slot, derived: src === 'block' } : {};
   }
   if (url.pathname.startsWith('/api/soe')) return soeApi(url.pathname, s);
   const m = tagRe.exec(s.get('tag') || '');
@@ -247,6 +345,7 @@ const files = {
   '/app.js': path.join(root, 'web', 'app.js'),
   '/events.js': path.join(root, 'web', 'events.js'),
   '/explorer.js': path.join(root, 'web', 'explorer.js'),
+  '/import.js': path.join(root, 'web', 'import.js'),
   '/uPlot.min.css': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.min.css'),
   '/uPlot.iife.min.js': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.iife.min.js'),
 };
@@ -257,6 +356,13 @@ http.createServer(async (req, res) => {
   if (!okHost(req.headers.host)) { res.writeHead(403); return res.end('forbidden'); }
   const url = new URL(req.url, 'http://x');
   try {
+    if (req.method === 'POST') {
+      // only the viewer's own page: a custom header cannot be sent by other web sites without a CORS preflight, which is never granted
+      if (req.headers['x-av'] !== '1') { res.writeHead(403); return res.end('forbidden'); }
+      let raw = ''; for await (const d of req) { raw += d; if (raw.length > 1e5) throw new Error('request too large'); }
+      const out = await post(url, raw ? JSON.parse(raw) : {});
+      res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(out));
+    }
     if (url.pathname.startsWith('/api/')) {
       const t0 = Date.now(); const body = await api(url);
       if (body && typeof body.csv === 'string') {
@@ -275,5 +381,5 @@ http.createServer(async (req, res) => {
   }
 }).listen(port, '127.0.0.1', () => {
   console.log(`viewer on http://127.0.0.1:${port}`);
-  if (process.env.OPEN_BROWSER) openBrowser(`http://127.0.0.1:${port}`);
+  if (process.env.OPEN_BROWSER) openBrowser(`http://127.0.0.1:${port}${process.env.AV_START_VIEW ? `/?view=${process.env.AV_START_VIEW}` : ''}`);
 });

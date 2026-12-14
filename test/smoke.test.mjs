@@ -16,7 +16,7 @@ test('demo archive decodes, gets names and is served', async () => {
   assert.match(dec, /10 ok, 0 failed/);
   node('bin/bdm.mjs', path.join(tmp, 'bdm'), '--out', path.join(tmp, 'data', 'demo', '_tags.parquet'));
   const port = 18000 + Math.floor(Math.random() * 1000);
-  const srv = spawn(process.execPath, ['server/server.mjs'], { cwd: root, env: { ...process.env, DATA_DIR: path.join(tmp, 'data'), PORT: String(port) } });
+  const srv = spawn(process.execPath, ['server/server.mjs'], { cwd: root, env: { ...process.env, DATA_DIR: path.join(tmp, 'data'), PORT: String(port), TZ: 'Asia/Dubai' } }); // a computer not on UTC
   try {
     await new Promise((ok, bad) => { const to = setTimeout(bad, 30000); srv.stdout.on('data', (d) => /viewer on/.test(d) && (clearTimeout(to), ok())); srv.on('exit', bad); });
     const get = async (u) => (await fetch(`http://127.0.0.1:${port}${u}`)).json();
@@ -56,5 +56,23 @@ test('demo archive decodes, gets names and is served', async () => {
     // a binary chart holds the state over the whole window and plots only 0 or 1
     const bs = await get(`/api/series?tag=${e.rows[0][2]}`);
     assert.ok(bs.v.every((v) => v === 0 || v === 1)); assert.equal(bs.t.at(-1), info.to);
+    // times do not move with the computer's time zone: list text is UTC and the timeline holds only changes inside its window
+    assert.equal(e.rows[0][1].slice(0, 19), new Date(Number(e.rows[0][0]) / 1000).toISOString().slice(0, 19).replace('T', ' '));
+    const w0 = b.rows[0][0] - 30 * 60000, w1 = b.rows[0][0] + 30 * 60000;
+    const tw = await get(`/api/soe/timeline?from=${w0}&to=${w1}&cls=0`);
+    assert.ok(tw.rows.length > 0 && tw.rows.every((x) => x.ch.every(([us]) => us >= w0 * 1000 && us <= w1 * 1000)));
+    // import in the browser: refused without the page's header, then a second plant decoded with names and opened
+    const post = (u, body, h = { 'x-av': '1' }) => fetch(`http://127.0.0.1:${port}${u}`, { method: 'POST', headers: h, body: JSON.stringify(body) });
+    assert.equal((await post('/api/import', { src: path.join(tmp, 'disk'), plant: 'x' }, {})).status, 403);
+    assert.equal((await post('/api/import', { src: path.join(tmp, 'nothing'), plant: 'x' })).status, 400);
+    const st = await (await post('/api/import', { src: path.join(tmp, 'disk'), plant: 'second', names: path.join(tmp, 'bdm') })).json();
+    assert.equal(st.state, 'running'); assert.equal(st.total, 10);
+    let j; for (let i = 0; i < 240; i++) { j = await get('/api/import'); if (j.state !== 'running') break; await new Promise((ok) => setTimeout(ok, 250)); }
+    assert.equal(j.state, 'done', j.lines.join('\n')); assert.equal(j.done, 10);
+    const pl = await get('/api/plants');
+    assert.deepEqual(pl.plants.map((x) => x.name).sort(), ['demo', 'second']); assert.ok(pl.plants.find((x) => x.name === 'second').current);
+    const i2 = await get('/api/info'); assert.equal(i2.plant, 'second'); assert.equal(i2.named, 22);
+    assert.equal((await (await post('/api/plant?name=demo')).json()).plant, 'demo');
+    assert.equal((await get('/api/info')).plant, 'demo');
   } finally { srv.kill(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
