@@ -1,4 +1,4 @@
-// SOE Explorer tab: the layout of the plant's tablet event tool. Home (years of events at a glance, coloured by class,
+// SOE Explorer tab: the layout of a tablet event tool. Home (years of events at a glance, coloured by class,
 // saved studies, trip candidates), a timeline grouped by class with a time cursor and a minimap, and a signal card
 // with the signal's whole history and where it sits in the system.
 (() => {

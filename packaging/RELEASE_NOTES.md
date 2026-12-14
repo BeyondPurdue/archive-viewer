@@ -10,6 +10,7 @@ Free reader for the long-term process archive of legacy DCS installations. Ready
 - One program: archives are imported in the browser, tab "Plants and import", with progress on the page. The same tab switches between plants. The separate "Decode Archive" launcher is gone.
 - Times no longer move with the computer's time zone (on computers not set to UTC the timeline drew bars over the names).
 - Signals that the signal database extract does not list by name are named from their block instance: plant designation, instance text, block type, cabinet and slot.
+- Event class, cause and quality code are decoded from every record; the Events tab filters by class and by quality.
 - SOE Explorer: home with events at a glance coloured by class, saved studies, trip candidates, a timeline grouped by class and a signal card.
 
 **What is new in 0.4.0**

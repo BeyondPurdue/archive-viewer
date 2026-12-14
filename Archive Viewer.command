@@ -17,7 +17,7 @@ if [ -z "$(find data -name '*.parquet' ! -name '_*' 2>/dev/null | head -1)" ]; t
   done
 fi
 if [ -z "$(find data -name '*.parquet' ! -name '_*' 2>/dev/null | head -1)" ]; then
-  echo "No archive data and no samples: creating the synthetic demo. Use 'Decode Archive.command' for real archive disks."
+  echo "No archive data and no samples: creating the synthetic demo. Import real archive disks in the browser, tab Plants and import."
   npm run demo || exit 1
 fi
 OPEN_BROWSER=1 node server/server.mjs
