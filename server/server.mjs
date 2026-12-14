@@ -8,6 +8,11 @@ import { DuckDBInstance } from '@duckdb/node-api';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
 const port = Number(process.env.PORT || 8080);
+async function openBrowser(u) {
+  const { spawn } = await import('node:child_process');
+  const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', u]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [u]];
+  spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => console.log(`open ${u} in your browser`)).unref();
+}
 const walk = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.parquet') ? [path.join(d, e.name)] : []) : []);
 // One plant at a time: archive addresses are only unique within a plant, so names must never be joined across plants.
@@ -115,7 +120,10 @@ const files = {
   '/uPlot.iife.min.js': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.iife.min.js'),
 };
 
+// Only this computer: refuse requests addressed to any other host name (blocks DNS rebinding from web pages).
+const okHost = (h) => /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(h || '');
 http.createServer(async (req, res) => {
+  if (!okHost(req.headers.host)) { res.writeHead(403); return res.end('forbidden'); }
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) {
@@ -132,5 +140,5 @@ http.createServer(async (req, res) => {
   }
 }).listen(port, '127.0.0.1', () => {
   console.log(`viewer on http://127.0.0.1:${port}`);
-  if (process.env.OPEN_BROWSER) import('node:child_process').then(({ exec }) => exec(`${process.platform === 'darwin' ? 'open' : 'xdg-open'} http://127.0.0.1:${port}`));
+  if (process.env.OPEN_BROWSER) openBrowser(`http://127.0.0.1:${port}`);
 });

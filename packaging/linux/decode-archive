@@ -1,0 +1,4 @@
+#!/bin/sh
+# Decode Archive for Linux: choose a copy of an archive disk folder (zenity, kdialog or terminal), then the viewer opens.
+cd "$(dirname "$0")" || exit 1
+OPEN_BROWSER=1 exec ./runtime/node app/bin/launch.mjs decode
