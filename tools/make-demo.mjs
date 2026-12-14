@@ -36,8 +36,10 @@ const binaries = [
   ['20HHA10 AA101', 'XB01', 'Boiler 2 burner valve', 'open', 1800],
   ['00UMA10 CL001', 'XH01', 'Sump level', 'high', 3600],
 ];
+// Event class of each binary signal (bit mask, first key field): 1 signal change, 2 alarm, 4 warning.
+const binClass = [1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 1, 4];
 const key = (i) => i < signals.length ? [1, 1 + (i % 3), 100 + i, 0, 10 + i, 1, 29, -1] // k0, fb, ap, 0, inst, ea, fbtype, sigtype
-  : [1, 1, 120 + (i - signals.length), 0, 40 + (i - signals.length), 1, 401, -3];
+  : [binClass[i - signals.length], 1, 120 + (i - signals.length), 0, 40 + (i - signals.length), 1, 401, -3];
 const B = (j) => signals.length + j; // index of binary signal j
 // One invented plant trip on day 10 at 14:23:17: the order of events (milliseconds apart) is what the event list shows.
 const tripAt = Date.UTC(2024, 0, 15 + 9, 14, 23, 17) / 1000;
@@ -78,7 +80,8 @@ for (let d = 0; d < days; d++) {
   [...signals, ...binaries].forEach((_, i) => { const k = key(i); [i, 0, ...k.slice(0, 8), 0, 0].slice(0, 12).forEach((v, j) => b.writeInt16LE(v, 80 + i * 24 + j * 2)); });
   const put = (o, [i, t, v]) => {
     key(i).forEach((x, j) => b.writeInt16LE(x, o + j * 2));
-    b.writeUInt32LE(i < signals.length ? 0x08040001 : 0x08100001, o + 16); b.writeUInt32LE(Math.floor(t), o + 20);
+    // cause: 0x0001 value change; 0x8000 for the binary state carried into the window (state at archive start)
+    b.writeUInt32LE(i < signals.length ? 0x08040001 : t < ws ? 0x08108000 : 0x08100001, o + 16); b.writeUInt32LE(Math.floor(t), o + 20);
     b.writeUInt32LE(Math.round((t % 1) * 1e3) * 1e6, o + 24);
     if (i < signals.length) b.writeDoubleLE(v, o + 32); else b[o + 30] = v; // binary: state in flags bit 8
   };

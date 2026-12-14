@@ -39,6 +39,12 @@ test('demo archive decodes, gets names and is served', async () => {
       '10HAH50 CP001 XH01 1', '10LAC10 AP001 XB01 0', '20LAC10 AP001 XB01 0', '10HNC10 AN001 XB01 0']);
     assert.equal(e.rows[1][1], e.rows[0][1].slice(0, 20) + '012');
     assert.equal(e.rows[0][6], 'tripped');
+    // event class, cause and quality decoded from the record: the turbine trip is an alarm, a value change, good quality
+    assert.deepEqual(e.rows[0].slice(8, 11), ['A', 'value change', 'good']);
+    const al = await get(`/api/soe?from=${b.rows[0][0]}&to=${b.rows[0][0] + 60000}&cls=2`);
+    assert.deepEqual(al.rows.map((x) => x[3]), ['00MKA01 EU001', '10HAH50 CP001']);
+    // snapshot records of the state carried into a file carry the cause "state at archive start" and are not listed
+    assert.equal((await get('/api/soe?limit=5000')).rows.filter((x) => x[9] === 'state at archive start').length, 0);
     // a binary chart holds the state over the whole window and plots only 0 or 1
     const bs = await get(`/api/series?tag=${e.rows[0][2]}`);
     assert.ok(bs.v.every((v) => v === 0 || v === 1)); assert.equal(bs.t.at(-1), info.to);

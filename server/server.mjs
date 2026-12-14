@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DuckDBInstance } from '@duckdb/node-api';
+import { classLetters, classText, causeText, qualityText } from '../lib/codes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
@@ -53,8 +54,11 @@ const we = kv.filter(([k]) => k === 'window_end_unix').map(([, v]) => Number(v) 
 const soeCon = await db.connect();
 let nSoe = null;
 const soeReady = (async () => {
-  await soeCon.run(`CREATE TABLE soe AS SELECT ts, fb, ap, inst, ea, ((fl >> 8) & 1)::UTINYINT st, cause, q, min(source) source, max(part) = 2 snap
-  FROM read_parquet(${list(dataFiles)}) WHERE sigtype = -3 AND part IN (2, 3) GROUP BY ts, fb, ap, inst, ea, st, cause, q ORDER BY ts`);
+  // et: event class bit mask (record bytes 0-1); urs: event cause (bytes 16-17; bytes 18-19 are padding);
+  // qc: 16-bit quality code (bytes 28-29). See lib/codes.mjs.
+  await soeCon.run(`CREATE TABLE soe AS SELECT ts, fb, ap, inst, ea, ((fl >> 8) & 1)::UTINYINT st, (k0::INTEGER & 65535) et,
+    (cause & 65535)::INTEGER urs, (q::INTEGER | ((fl & 255)::INTEGER << 8)) qc, min(source) source, max(part) = 2 snap
+  FROM read_parquet(${list(dataFiles)}) WHERE sigtype = -3 AND part IN (2, 3) GROUP BY ts, fb, ap, inst, ea, st, et, urs, qc ORDER BY ts`);
   nSoe = Number((await soeCon.runAndReadAll('SELECT count(*) FROM soe WHERE NOT snap')).getRows()[0][0]);
   console.log(`${nSoe} binary events ready after ${Date.now() - t0} ms`);
 })();
@@ -90,14 +94,15 @@ async function api(url) {
       where = params.map(() => `(kks || ' ' || coalesce(sig, '') || ' ' || coalesce(descr, '')) ILIKE ?`).join(' AND ');
     }
     const named = s.get('named') === '1' ? ' AND kks IS NOT NULL' : '';
-    const rows = await q(`${sel} WHERE ${where}${named} ORDER BY ${sort} LIMIT 300`, params);
+    const rows = (await q(`${sel} WHERE ${where}${named} ORDER BY ${sort} LIMIT 300`, params)).map((r) => [...r, classLetters(r[4])]);
     const total = (await q(`SELECT count(*) FROM tags WHERE ${where}${named}`, params))[0][0];
     return { total, rows };
   }
   if (url.pathname === '/api/tag') {
     const m2 = tagRe.exec(s.get('tag') || ''); if (!m2) throw new Error('tag must be fb.ap.inst.ea');
-    const r = await q(`SELECT kks, sig, descr, unit, range, n, sigtype FROM tags WHERE fb = ? AND ap = ? AND inst = ? AND ea = ?`, m2.slice(1, 5).map(Number));
-    return r[0] ? { kks: r[0][0], sig: r[0][1], descr: r[0][2], unit: r[0][3], range: r[0][4], n: r[0][5], bin: r[0][6] === -3 } : {};
+    const r = await q(`SELECT kks, sig, descr, unit, range, n, sigtype, k0 FROM tags WHERE fb = ? AND ap = ? AND inst = ? AND ea = ?`, m2.slice(1, 5).map(Number));
+    return r[0] ? { kks: r[0][0], sig: r[0][1], descr: r[0][2], unit: r[0][3], range: r[0][4], n: r[0][5], bin: r[0][6] === -3,
+      cls: classLetters(r[0][7]), clsText: classText(r[0][7]) } : {};
   }
   if (url.pathname.startsWith('/api/soe')) return soeApi(url.pathname, s);
   const m = tagRe.exec(s.get('tag') || '');
@@ -151,6 +156,9 @@ function soeWhere(s) {
     params.push(`%${w}%`);
   }
   if (s.get('st') === '0' || s.get('st') === '1') { where += ' AND e.st = ?'; params.push(Number(s.get('st'))); }
+  const cls = Number(s.get('cls') || 0); // event class bit mask, e.g. 2 = alarms, 6 = alarms and warnings
+  if (Number.isInteger(cls) && cls > 0 && cls <= 0xffff) { where += ' AND (e.et & ?) <> 0'; params.push(cls); }
+  if (s.get('bad') === '1') where += ' AND e.qc <> 0'; // only events with a quality code set
   const tg = tagRe.exec(s.get('tag') || '');
   if (tg) { where += ' AND e.fb = ? AND e.ap = ? AND e.inst = ? AND e.ea = ?'; params.push(...tg.slice(1, 5).map(Number)); }
   return { where, params, from, to };
@@ -162,9 +170,11 @@ async function soeApi(p, s) {
   if (p === '/api/soe') {
     const limit = Math.min(Math.max(Number(s.get('limit') || 500), 1), 5000), offset = Math.max(Number(s.get('offset') || 0), 0);
     const order = s.get('order') === 'desc' ? 'DESC' : 'ASC';
-    const rows = await q(`SELECT epoch_us(e.ts), strftime(e.ts, '%Y-%m-%d %H:%M:%S.%g'), e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea,
-        n.kks, n.sig, n.descr, n.range, e.st, printf('%08x', e.cause), e.q, e.source
-      FROM ${soeFrom} WHERE ${where} ORDER BY e.ts ${order}, e.fb, e.ap, e.inst, e.ea LIMIT ${limit} OFFSET ${offset}`, params);
+    const rows = (await q(`SELECT epoch_us(e.ts), strftime(e.ts, '%Y-%m-%d %H:%M:%S.%g'), e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea,
+        n.kks, n.sig, n.descr, n.range, e.st, e.et, e.urs, e.qc, e.source
+      FROM ${soeFrom} WHERE ${where} ORDER BY e.ts ${order}, e.fb, e.ap, e.inst, e.ea LIMIT ${limit} OFFSET ${offset}`, params))
+      .map(([us, t, id, kks, sig, descr, range, st, et, urs, qc, source]) => [us, t, id, kks, sig, descr, range, st,
+        classLetters(et), causeText(urs), qualityText(qc), source, classText(et), et, urs, qc]);
     const total = (await q(`SELECT count(*) FROM ${soeFrom} WHERE ${where}`, params))[0][0];
     return { total, rows };
   }
@@ -205,11 +215,13 @@ async function soeApi(p, s) {
     }), more: sigs.length === 80 };
   }
   if (p === '/api/soe.csv') { // the filtered list as a spreadsheet file, at most 200,000 rows
-    const rows = await q(`SELECT strftime(e.ts, '%Y-%m-%d %H:%M:%S.%g'), coalesce(n.kks, ''), coalesce(n.sig, ''), coalesce(n.descr, ''), e.st, coalesce(n.range, ''),
-        printf('%08x', e.cause), e.q, e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea, e.source
-      FROM ${soeFrom} WHERE ${where} ORDER BY e.ts, e.fb, e.ap, e.inst, e.ea LIMIT 200000`, params);
+    const rows = (await q(`SELECT strftime(e.ts, '%Y-%m-%d %H:%M:%S.%g'), coalesce(n.kks, ''), coalesce(n.sig, ''), coalesce(n.descr, ''), e.st, coalesce(n.range, ''),
+        e.et, e.urs, e.qc, e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea, e.source
+      FROM ${soeFrom} WHERE ${where} ORDER BY e.ts, e.fb, e.ap, e.inst, e.ea LIMIT 200000`, params))
+      .map(([t, kks, sig, descr, st, range, et, urs, qc, id, source]) => [t, kks, sig, descr, st, range, classLetters(et), classText(et),
+        causeText(urs), qualityText(qc), `0x${et.toString(16).padStart(4, '0')}`, `0x${urs.toString(16).padStart(4, '0')}`, `0x${qc.toString(16).padStart(4, '0')}`, id, source]);
     const cell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
-    return { csv: ['time_utc,plant_designation,signal,description,state,text_for_1,cause,quality,address,source', ...rows.map((r) => r.map(cell).join(','))].join('\r\n') + '\r\n' };
+    return { csv: ['time_utc,plant_designation,signal,description,state,text_for_1,class,class_text,cause,quality,class_code,cause_code,quality_code,address,source', ...rows.map((r) => r.map(cell).join(','))].join('\r\n') + '\r\n' };
   }
   throw new Error('unknown endpoint');
 }

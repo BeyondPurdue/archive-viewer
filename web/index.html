@@ -38,6 +38,7 @@ th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
 #hist{background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:8px;height:70px;position:relative;cursor:crosshair}
 #hist div{position:absolute;bottom:0;background:var(--navy)}#hist .sel{position:absolute;top:0;bottom:0;background:rgba(224,123,36,.25)}
 #evt td.st1{color:#b5520a;font-weight:600}#evt td.st0{color:var(--navy)}#evt tr:hover td{background:#fbf3e7}#evt td.rel{color:var(--muted)}
+#evt td.cls{font-weight:600;white-space:nowrap}#evt td.cA{color:#b3261e}#evt td.cW{color:#b5520a}#evt td.cT{color:#8a6d00}#evt td.bad{color:#b3261e}
 #evt tr.first td{border-top:2px solid var(--orange)}#evt a{color:var(--navy);cursor:pointer;text-decoration:underline}
 .pager{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}
 .seg button{border-radius:0}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}.seg button.on{background:var(--navy);color:#fff}
@@ -56,6 +57,8 @@ th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
 <section id="evmain" class="hidden">
   <div class="bar"><input id="eq" placeholder="Filter: designation, signal, description or state text" autocomplete="off" style="flex:1;min-width:240px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;font:inherit">
   <select id="est" style="padding:6px;border:1px solid var(--line);border-radius:6px;font:inherit"><option value="">Both states</option><option value="1">To 1 only</option><option value="0">To 0 only</option></select>
+  <select id="ecls" title="Message class of the signal" style="padding:6px;border:1px solid var(--line);border-radius:6px;font:inherit"><option value="">All classes</option><option value="2">Alarms (A)</option><option value="6">Alarms and warnings (A, W)</option><option value="14">A, W and tolerance (T)</option><option value="49504">Faults (L, F, I, Ü, G)</option><option value="512">Operator actions (P)</option></select>
+  <label class="hint" title="Only events whose quality code is not good"><input type="checkbox" id="ebad"> quality not good</label>
   <button class="alt" id="ereset">Full window</button><span class="seg"><button class="alt on" id="vlist">List</button><button class="alt" id="vtl">Timeline</button></span><button class="alt" id="ecsv" title="Download the filtered events as a CSV file (up to 200,000 rows)">CSV</button><span class="hint" id="ecount"></span></div>
   <div id="sigpanel" class="hidden"></div>
   <div class="hint" id="ewin" style="margin-bottom:4px"></div>

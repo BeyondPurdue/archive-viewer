@@ -12,7 +12,7 @@
   $('tabEv').onclick = () => showTab(true);
   $('tabSig').onclick = () => showTab(false);
   const full = () => [window.av.info.from, window.av.info.to];
-  const qs = (extra = '') => { const [a, b] = win || full(); return `from=${a}&to=${b}&q=${encodeURIComponent($('eq').value)}&st=${$('est').value}${extra}`; };
+  const qs = (extra = '') => { const [a, b] = win || full(); return `from=${a}&to=${b}&q=${encodeURIComponent($('eq').value)}&st=${$('est').value}&cls=${$('ecls').value}${$('ebad').checked ? '&bad=1' : ''}${extra}`; };
   const name = (kks, sig, id) => (kks ? `${esc(kks)} ${esc(sig || '')}` : id);
   // state 1 shows the signal's text; state 0 shows it in brackets, as the plant's own event list does for "going"
   const stateText = (st, txt) => (st === 1 ? (txt ? `1 ${esc(txt)}` : '1') : (txt ? `0 [${esc(txt)}]` : '0'));
@@ -25,9 +25,9 @@
     $('eprev').disabled = offset === 0; $('enext').disabled = offset + PAGE >= total;
     const t0 = j.rows[0]?.[0];
     $('evt').innerHTML = !j.rows.length ? '<div class="empty">No binary events in this window.</div>' :
-      `<table><tr><th>Time (UTC)</th><th>+ms</th><th>Plant designation</th><th>Description</th><th>New state</th><th>Cause</th><th>Quality</th><th>Address</th></tr>${j.rows.map(([us, t, id, kks, sig, descr, txt, st, cause, q], i) => {
+      `<table><tr><th>Time (UTC)</th><th>+ms</th><th>Plant designation</th><th>Description</th><th>New state</th><th title="Message class of the signal: A alarm, W warning, T tolerance, S signal change, F function fault, G device fault and so on">Class</th><th>Cause</th><th>Quality</th><th>Address</th></tr>${j.rows.map(([us, t, id, kks, sig, descr, txt, st, cls, cause, q, , clsText], i) => {
         const gap = i && us - j.rows[i - 1][0] > 60e6 ? ' class="first"' : '';
-        return `<tr${gap}><td>${t}</td><td class="rel">${((us - t0) / 1000).toFixed(0)}</td><td><a data-id="${id}" data-us="${us}" data-name="${esc(kks ? `${kks} ${sig || ''}` : id)}" data-descr="${esc(descr || '')}" data-txt="${esc(txt || '')}">${name(kks, sig, id)}</a></td><td>${esc(descr || '')}</td><td class="st${st}">${stateText(st, txt)}</td><td>${cause}</td><td>${q}</td><td>${id}</td></tr>`;
+        return `<tr${gap}><td>${t}</td><td class="rel">${((us - t0) / 1000).toFixed(0)}</td><td><a data-id="${id}" data-us="${us}" data-name="${esc(kks ? `${kks} ${sig || ''}` : id)}" data-descr="${esc(descr || '')}" data-txt="${esc(txt || '')}">${name(kks, sig, id)}</a></td><td>${esc(descr || '')}</td><td class="st${st}">${stateText(st, txt)}</td><td class="cls c${esc(cls.split(' ')[0])}" title="${esc(clsText)}">${esc(cls)}</td><td>${esc(cause)}</td><td${q !== 'good' ? ' class="bad"' : ''}>${esc(q)}</td><td>${id}</td></tr>`;
       }).join('')}</table>`;
   }
   async function hist() {
@@ -107,6 +107,7 @@
   });
   let deb; $('eq').oninput = () => { clearTimeout(deb); deb = setTimeout(() => refresh(), 250); };
   $('est').onchange = () => refresh();
+  $('ecls').onchange = () => refresh(); $('ebad').onchange = () => refresh();
   $('ereset').onclick = () => { win = null; refresh(); };
   $('eprev').onclick = () => { offset = Math.max(0, offset - PAGE); list(); };
   $('enext').onclick = () => { if (offset + PAGE < total) { offset += PAGE; list(); } };

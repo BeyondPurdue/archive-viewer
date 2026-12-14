@@ -10,11 +10,11 @@ const sync = uPlot.sync('tags');
 async function loadTags() {
   const [j] = await get(`/api/tags?q=${encodeURIComponent($('q').value)}&sort=${$('sort').value}&named=${$('named').checked ? 1 : 0}`);
   $('count').textContent = `${j.total.toLocaleString()} tags match${j.total > j.rows.length ? `, showing ${j.rows.length}` : ''}`;
-  $('tags').innerHTML = j.rows.map(([fb, ap, inst, ea, k0, fbt, st, n, lo, hi, kks, sig, descr, unit, range]) => {
+  $('tags').innerHTML = j.rows.map(([fb, ap, inst, ea, k0, fbt, st, n, lo, hi, kks, sig, descr, unit, range, cls]) => {
     const id = `${fb}.${ap}.${inst}.${ea}`; names[id] = { kks, sig, descr, unit };
     const title = kks ? `<b>${esc(kks)} ${esc(sig || '')}</b><span class="d">${esc(descr || '')}</span><span class="a">${id}</span>` : `<b>${id}</b><span class="d">no name in the signal database extract</span>`;
     names[id].bin = st === -3; names[id].range = range;
-    const span = st === -3 ? `binary${range ? ` · 1 = ${esc(range)}` : ''}` : `${(+lo).toPrecision(4)} … ${(+hi).toPrecision(4)} ${esc(unit || '')}`;
+    const span = st === -3 ? `binary${cls && cls !== 'S' ? ` · class ${esc(cls)}` : ''}${range ? ` · 1 = ${esc(range)}` : ''}` : `${(+lo).toPrecision(4)} … ${(+hi).toPrecision(4)} ${esc(unit || '')}`;
     return `<div class="tag${sel.includes(id) ? ' sel' : ''}" data-id="${id}"><div>${title}</div><small>${n.toLocaleString()} values<br>${span}</small></div>`;
   }).join('');
 }
