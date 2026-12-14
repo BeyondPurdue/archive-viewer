@@ -1,0 +1,89 @@
+name: package
+# Builds self-contained packages (Node.js runtime and DuckDB included) and checks each one end to end on its own system.
+# Windows: per-user installer (Inno Setup). macOS: zip for Apple Silicon. Linux: tar.xz.
+# A tag v* publishes the checked packages as a GitHub Release.
+on:
+  pull_request:
+  push: { tags: ['v*'] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64 }
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: ubuntu-22.04, name: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --omit=dev
+      - name: Version
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "V=$V" >> $GITHUB_ENV
+          echo "NUM=${V%%-*}" >> $GITHUB_ENV
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "v$V" ]; then echo "tag ${GITHUB_REF_NAME} does not match version $V"; exit 1; fi
+      - name: Stage
+        run: node tools/package.mjs "dist/Archive Viewer"
+      - name: Check staged package
+        run: node tools/check-package.mjs "dist/Archive Viewer"
+
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /Q "/DSrc=$pwd\dist\Archive Viewer" "/DVersion=$env:V" "/DNum=$env:NUM" "/DOut=$pwd\out" packaging\windows\ArchiveViewer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = Get-ChildItem out\*.exe | Select-Object -First 1
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$env:RUNNER_TEMP\AVinst" -Wait -PassThru
+          if ($p.ExitCode) { exit $p.ExitCode }
+      - name: Check installed package
+        if: runner.os == 'Windows'
+        run: node tools/check-package.mjs "$RUNNER_TEMP/AVinst"
+      - name: Check uninstall removes the program
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP\AVinst\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait -PassThru
+          Start-Sleep 3
+          if (Test-Path "$env:RUNNER_TEMP\AVinst\runtime\node.exe") { throw 'uninstall left the runtime' }
+
+      - name: Mac zip
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p out
+          [ "$(uname -m)" = arm64 ] || { echo "expected Apple Silicon runner"; exit 1; }
+          (cd dist && ditto -c -k --keepParent "Archive Viewer" "../out/Archive-Viewer-$V-macOS-AppleSilicon.zip")
+          rm -rf /tmp/unz && mkdir /tmp/unz && ditto -x -k out/*.zip /tmp/unz && node tools/check-package.mjs "/tmp/unz/Archive Viewer"
+          bash -n "/tmp/unz/Archive Viewer/Archive Viewer.command" && bash -n "/tmp/unz/Archive Viewer/Decode Archive.command"
+      - name: Linux tar.xz
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p out
+          tar -C dist -cJf "out/Archive-Viewer-$V-Linux-x64.tar.xz" "Archive Viewer"
+          rm -rf /tmp/unt && mkdir /tmp/unt && tar -C /tmp/unt -xJf out/*.tar.xz && node tools/check-package.mjs "/tmp/unt/Archive Viewer"
+          sh -n "/tmp/unt/Archive Viewer/archive-viewer" && sh -n "/tmp/unt/Archive Viewer/decode-archive"
+      - run: ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.name }}', path: out/*, compression-level: 0 }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Checksums
+        run: (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --title "Archive Viewer $GITHUB_REF_NAME" --notes-file packaging/RELEASE_NOTES.md

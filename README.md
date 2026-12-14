@@ -13,7 +13,17 @@ Status: early release. Analog values decode correctly where checked; see "Known 
 
 Do not attach real archive files, plant names, signal lists or screenshots of real plant data to issues or discussions. Describe the error and use the synthetic demo (`npm run demo`) to reproduce it.
 
-## Quick start (macOS, Linux, Windows)
+## Download (nothing else to install)
+
+Ready-to-run packages are on the [Releases page](https://github.com/BeyondPurdue/archive-viewer/releases/latest). Node.js and DuckDB are included.
+
+- **Windows 10/11 (x64):** `Archive-Viewer-<version>-Windows-x64-Setup.exe`. Installs for your user only, no administrator rights. Start menu: "Archive Viewer" and "Decode Archive".
+- **macOS (Apple Silicon):** `Archive-Viewer-<version>-macOS-AppleSilicon.zip`. Unzip, then double-click `Archive Viewer.command`. If macOS blocks it: System Settings, Privacy & Security, "Open Anyway". Or in Terminal, inside the unzipped folder: `xattr -dr com.apple.quarantine .`
+- **Linux (x64):** `Archive-Viewer-<version>-Linux-x64.tar.xz`. Unpack, then `./archive-viewer` (or `./decode-archive` for your own disk).
+
+The first start opens a synthetic demo plant in your browser. "Decode Archive" asks for a copy of an archive disk folder, a short plant name and, optionally, the signal database extract folder; then the viewer opens with your data. Data is kept in `Documents/Archive Viewer`.
+
+## From source (macOS, Linux, Windows)
 
 Needs Node.js 20 or newer from [nodejs.org](https://nodejs.org).
 
