@@ -72,9 +72,9 @@
     $('imbar').style.width = `${pct}%`;
     $('imbar').style.background = j.state === 'failed' ? '#b3261e' : j.state === 'done' ? '#2e7d32' : 'var(--orange)';
     $('imstate').innerHTML = j.state === 'done'
-      ? `Plant <b>${esc(j.plant)}</b> imported in ${j.seconds} s. <button id="imopen">Open ${esc(j.plant)}</button>`
+      ? `${j.total && j.skipped === j.total ? `Nothing new: all ${j.total} archive files were already in plant <b>${esc(j.plant)}</b>.` : `Plant <b>${esc(j.plant)}</b> imported in ${j.seconds} s${j.skipped ? `; ${j.skipped} of ${j.total} archive files were already imported and skipped` : ''}.`} <button id="imopen">Open ${esc(j.plant)}</button>`
       : j.state === 'failed' ? `Import stopped: ${esc(j.step)}`
-        : `${esc(j.plant || '')}: ${esc(j.step)}${j.total ? ` · ${j.done} of ${j.total} archive files` : ''} · ${j.seconds} s`;
+        : `${esc(j.plant || '')}: ${esc(j.step)}${j.total ? ` · ${j.done} of ${j.total} archive files${j.skipped ? ` (${j.skipped} already imported)` : ''}` : ''} · ${j.seconds} s`;
     $('imlog').textContent = (j.lines || []).join('\n');
     $('imlog').scrollTop = 1e9;
     if ($('imopen')) $('imopen').onclick = () => { location.href = '/?view=explorer'; };

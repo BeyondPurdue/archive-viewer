@@ -20,6 +20,7 @@
     disks.forEach((k, i) => { s += `<text x="6" y="${26 + i * 30}">${esc(k === '–' ? 'archive' : `disk ${k}`)}</text>`; });
     d.files.forEach((f, i) => { const y = 12 + disks.indexOf(f.disk || '–') * 30;
       s += `<rect x="${x(f.start)}" y="${y}" width="${Math.max(1, x(f.end) - x(f.start) - 0.5)}" height="20" fill="${i % 2 ? '#3b6fb6' : '#1f3a5f'}"><title>${esc(f.file)}: ${fmt(f.start)} – ${fmt(f.end)} UTC, ${n0(f.values)} values, ${n0(f.signals)} signals</title></rect>`; });
+    (d.overlaps || []).forEach((g) => { s += `<rect x="${x(g.from)}" y="6" width="${Math.max(2, x(g.to) - x(g.from))}" height="${H - 30}" fill="rgba(224,123,36,.3)" stroke="#e07b24"><title>Same period on two disks: ${esc(g.a)} and ${esc(g.b)}, ${fmt(g.from)} – ${fmt(g.to)} UTC</title></rect>`; });
     d.gaps.forEach((g) => { s += `<rect x="${x(g.from)}" y="6" width="${Math.max(2, x(g.to) - x(g.from))}" height="${H - 30}" fill="rgba(179,38,30,.25)" stroke="#b3261e"><title>No archive file from ${fmt(g.from)} to ${fmt(g.to)} UTC (${dur(g.to - g.from)})</title></rect>`; });
     for (const [px, t] of ticks(d.from, d.to, W, L, R)) s += `<line x1="${px}" x2="${px}" y1="${H - 22}" y2="${H - 17}" stroke="#999"/><text x="${px}" y="${H - 5}" text-anchor="middle">${t}</text>`;
     box.innerHTML = `${s}</svg>`;
@@ -67,9 +68,10 @@
       <div class="rgk"><div><b>${fmt(d.from).slice(0, 16)}</b><span>first archive window starts (UTC)</span></div><div><b>${fmt(d.to).slice(0, 16)}</b><span>last window ends (UTC)</span></div>
         <div><b>${dur(d.to - d.from)}</b><span>${dur(hours)} covered by files</span></div><div><b>${n0(d.files.length)}</b><span>archive files</span></div><div><b>${n0(d.values)}</b><span>values</span></div>
         <div><b style="color:${d.gaps.length ? '#b3261e' : '#2e7d32'}">${d.gaps.length ? n0(d.gaps.length) : 'none'}</b><span>gaps longer than a minute</span></div>
+        <div><b style="color:${d.overlaps.length ? '#e07b24' : '#2e7d32'}">${d.overlaps.length ? n0(d.overlaps.length) : 'none'}</b><span>periods on two disks</span></div>
         <div><b>${n0(d.groups)}</b><span>groups of the extract, ${n0(d.ownGroups)} your own</span></div><div><b>${n0(d.ownReports)}</b><span>saved report layouts</span></div></div>
       <h3 class="rgh">Archive files on the time axis</h3><div id="rgtl"></div>
-      <div class="hint">Each bar is one archive file (its window from the file header). ${d.gaps.length ? `Red: no archive file (${d.gaps.map((g) => `${fmt(g.from).slice(0, 16)} – ${fmt(g.to).slice(0, 16)}`).slice(0, 5).join('; ')}${d.gaps.length > 5 ? '; …' : ''}).` : 'The files follow each other without gaps.'}</div>
+      <div class="hint">Each bar is one archive file (its window from the file header). ${d.gaps.length ? `Red: no archive file (${d.gaps.map((g) => `${fmt(g.from).slice(0, 16)} – ${fmt(g.to).slice(0, 16)}`).slice(0, 5).join('; ')}${d.gaps.length > 5 ? '; …' : ''}).` : 'The files follow each other without gaps.'}${d.overlaps.length ? ` Orange: the same period on two disks (${d.overlaps.slice(0, 3).map((g) => `${esc(g.a)} and ${esc(g.b)}`).join('; ')}${d.overlaps.length > 3 ? '; …' : ''}); events and reports count each value once.` : ''} An archive file with the same content is never imported twice.</div>
       <h3 class="rgh">Values per day</h3><div id="rgday"></div>
       ${d.carried.values ? `<div class="hint">${n0(d.carried.values)} values are dated before the first window, back to ${fmt(d.carried.oldest).slice(0, 10)}: these are the last values the system carried into each file, not a longer history.</div>` : ''}
       <h3 class="rgh">How the signals got their names</h3>${names()}

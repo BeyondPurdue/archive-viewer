@@ -125,7 +125,8 @@ const step = (label, script, args) => new Promise((ok, fail) => {
   job.child = c;
   const take = (d) => { for (const l of String(d).split(/\r?\n/).filter(Boolean)) {
     job.lines.push(l); if (job.lines.length > 400) job.lines.splice(0, job.lines.length - 400);
-    if (/ rows, \d+ ms$/.test(l) || l.startsWith('FAILED ')) job.done++; } };
+    if (/ rows, \d+ ms$/.test(l) || l.startsWith('FAILED ') || l.startsWith('SKIPPED ')) job.done++;
+    if (l.startsWith('SKIPPED ')) job.skipped++; } };
   c.stdout.on('data', take); c.stderr.on('data', take);
   c.on('error', fail);
   c.on('close', (code) => { job.child = null; code === 0 ? ok() : fail(new Error(`${label} stopped (exit code ${code})`)); });
@@ -142,7 +143,7 @@ async function startImport({ src, plant: pl, names }) {
   if (!src && !isPlant(pl)) throw new Error(`plant '${pl}' has no decoded archive yet: choose the archive disk folder too`);
   const total = src ? countArchives(src) : 0;
   if (src && !total) throw new Error(`no archive files (L_PROZ) found under ${src}. If the folder is in a cloud drive, make it available offline first.`);
-  Object.assign(job, { state: 'running', plant: pl, step: '', done: 0, total, lines: [], started: Date.now(), ended: 0 });
+  Object.assign(job, { state: 'running', plant: pl, step: '', done: 0, skipped: 0, total, lines: [], started: Date.now(), ended: 0 });
   (async () => {
     if (src) await step('decoding archive files', 'bin/decode.mjs', [src, '--out', dataDir, '--plant', pl]);
     if (names) await step('importing signal names', 'bin/bdm.mjs', [names, '--out', path.join(dataDir, pl, '_tags.parquet')]);
@@ -151,7 +152,7 @@ async function startImport({ src, plant: pl, names }) {
   })().catch((e) => { job.lines.push(e.message); Object.assign(job, { state: 'failed', step: e.message, ended: Date.now() }); });
   return jobInfo();
 }
-const jobInfo = () => ({ state: job.state, plant: job.plant, step: job.step, done: job.done, total: job.total, lines: job.lines.slice(-60),
+const jobInfo = () => ({ state: job.state, plant: job.plant, step: job.step, done: job.done, skipped: job.skipped || 0, total: job.total, lines: job.lines.slice(-60),
   seconds: job.started ? Math.round(((job.ended || Date.now()) - job.started) / 1000) : 0 });
 function plantsInfo() {
   return listPlants().map((name) => { const fsz = walk(path.join(dataDir, name));
@@ -413,15 +414,20 @@ async function coverageInfo() {
     const rel = path.relative(path.join(dataDir, plant), f).split(path.sep);
     return { file: rel.join('/'), disk: rel.length > 1 ? rel[0] : '', source: m.source_id || '', start: Number(m.window_start_unix) * 1000 || p[2], end: Number(m.window_end_unix) * 1000 + 999 || p[3],
       values: p[0], signals: p[1], first: p[2], last: p[3], decoder: m.decoder || '' }; }).sort((a, b) => a.start - b.start || a.file.localeCompare(b.file));
-  const gaps = []; let reach = -Infinity;
-  for (const f of files) { if (reach > -Infinity && f.start - reach > 60000) gaps.push({ from: reach, to: f.start }); reach = Math.max(reach, f.end); }
+  const gaps = [], overlaps = []; let reach = -Infinity, last = null;
+  for (const f of files) {
+    if (reach > -Infinity && f.start - reach > 60000) gaps.push({ from: reach, to: f.start });
+    // the same period on two disks (for example a second copy with other content): more than a minute in common
+    if (last && last.disk !== f.disk && reach - f.start > 60000) overlaps.push({ from: f.start, to: Math.min(reach, f.end), a: last.file, b: f.file });
+    if (f.end > reach) { reach = f.end; last = f; }
+  }
   const days = await q(`SELECT epoch_ms(date_trunc('day', ts)) d, count(*), count(DISTINCT (fb, ap, inst, ea)) FROM ev WHERE ts >= make_timestamp(? * 1000) GROUP BY 1 ORDER BY 1`, [win[0]]);
   const older = (await q('SELECT count(*), epoch_ms(min(ts)) FROM ev WHERE ts < make_timestamp(? * 1000)', [win[0]]))[0];
   const src = await q(`SELECT CASE WHEN n.src = 'block' THEN 'block' WHEN n.kks IS NOT NULL THEN 'extract' ELSE 'none' END s, t.fb, any_value(t.area), t.ap < 0 neg, t.sigtype, count(*), sum(t.n)
     FROM tags t LEFT JOIN names n USING (fb, ap, inst, ea) GROUP BY s, t.fb, neg, t.sigtype ORDER BY t.fb`, []);
   let extract = null; try { extract = JSON.parse(fs.readFileSync(path.join(dataDir, plant, '_extract.json'), 'utf8')); } catch { extract = null; }
   const inExtract = (await q(`SELECT count(*), count(*) FILTER (WHERE n.src <> 'block') FROM names n`, []))[0];
-  const body = { plant, from: win[0], to: win[1], values: win[2], files, gaps, days: days.map(([d, n, sig]) => ({ d, n, sig })),
+  const body = { plant, from: win[0], to: win[1], values: win[2], files, gaps, overlaps, days: days.map(([d, n, sig]) => ({ d, n, sig })),
     carried: { values: older[0], oldest: older[1] }, names: src.map(([s, fb, area, neg, sigtype, n, vals]) => ({ s, fb, area, neg, type: DATA_TYPE[sigtype] || String(sigtype), sigtype, n, vals })),
     namesTotal: inExtract[1], extract, groups: (await q('SELECT count(DISTINCT gid) FROM groups', []))[0][0], ownGroups: readOwn('groups').length, ownReports: readOwn('reports').length };
   coverage = { plant, body };

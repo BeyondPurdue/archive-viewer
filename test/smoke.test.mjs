@@ -14,6 +14,7 @@ test('demo archive decodes, gets names and is served', async () => {
   node('tools/make-demo.mjs', tmp, '--days', '10');
   const dec = node('bin/decode.mjs', path.join(tmp, 'disk'), '--out', path.join(tmp, 'data'), '--plant', 'demo');
   assert.match(dec, /10 ok, 0 failed/);
+  assert.match(node('bin/decode.mjs', path.join(tmp, 'disk'), '--out', path.join(tmp, 'data'), '--plant', 'demo'), /0 ok, 0 failed, 10 already imported/);
   node('bin/bdm.mjs', path.join(tmp, 'bdm'), '--out', path.join(tmp, 'data', 'demo', '_tags.parquet'));
   const port = 18000 + Math.floor(Math.random() * 1000);
   const srv = spawn(process.execPath, ['server/server.mjs'], { cwd: root, env: { ...process.env, DATA_DIR: path.join(tmp, 'data'), PORT: String(port), TZ: 'Asia/Dubai' } }); // a computer not on UTC
@@ -113,6 +114,15 @@ test('demo archive decodes, gets names and is served', async () => {
     assert.equal(st.state, 'running'); assert.equal(st.total, 10);
     let j; for (let i = 0; i < 240; i++) { j = await get('/api/import'); if (j.state !== 'running') break; await new Promise((ok) => setTimeout(ok, 250)); }
     assert.equal(j.state, 'done', j.lines.join('\n')); assert.equal(j.done, 10);
+    // 0.6.1: the same archive is never imported twice, also from a copy under another folder name
+    fs.cpSync(path.join(tmp, 'disk'), path.join(tmp, 'copy', 'other-name'), { recursive: true });
+    for (const src of [path.join(tmp, 'disk'), path.join(tmp, 'copy')]) {
+      assert.equal((await (await post('/api/import', { src, plant: 'second' })).json()).state, 'running');
+      for (let i = 0; i < 240; i++) { j = await get('/api/import'); if (j.state !== 'running') break; await new Promise((ok) => setTimeout(ok, 250)); }
+      assert.equal(j.state, 'done', j.lines.join('\n')); assert.equal(j.skipped, 10); assert.equal(j.done, 10);
+    }
+    assert.equal((await get('/api/info')).files, 10);
+    assert.equal((await get('/api/coverage')).overlaps.length, 0);
     const pl = await get('/api/plants');
     assert.deepEqual(pl.plants.map((x) => x.name).sort(), ['demo', 'second']); assert.ok(pl.plants.find((x) => x.name === 'second').current);
     const i2 = await get('/api/info'); assert.equal(i2.plant, 'second'); assert.equal(i2.named, 22);

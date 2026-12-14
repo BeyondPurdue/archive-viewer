@@ -6,6 +6,11 @@ Free reader for the long-term process archive of legacy DCS installations. Ready
 - Linux (x64): `Archive-Viewer-…-Linux-x64.tar.xz`. Unpack, run `./archive-viewer`.
 - `SHA256SUMS.txt`: checksums of the three files.
 
+**What is new in 0.6.1**
+- Disks can be added to a plant at any time under the same plant name. Every archive file is checked by its content (SHA-256) before decoding; a file already in the plant is skipped, also when it comes from a copy under another folder name. The import shows how many files were already imported.
+- Files decoded by an older decoder version are decoded again in place. The command line option `--force` decodes everything again.
+- Data range marks periods that appear on two different disks.
+
 **What is new in 0.6.0**
 - Signal list loads 400 signals at a time with "Show the next 400"; no more cap at 300.
 - Navigator: every signal as a tree, by plant designation (unit, system, equipment) or by location (functional area, AP, cabinet, equipment), with counts, search, "Chart these" and "Save as group".

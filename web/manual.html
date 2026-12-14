@@ -13,7 +13,7 @@ ul,ol{padding-left:22px}li{margin:3px 0}code,kbd{font:13px ui-monospace,Menlo,mo
 @media print{.page{max-width:none;padding:0 6mm}h2{break-after:avoid}nav{break-after:page}body{font-size:11pt}}
 </style></head><body><div class="page">
 <h1>Archive Viewer · User Manual</h1>
-<p class="lead">Reads and analyses the long-term archive disks of a legacy DCS on your own computer. Version 0.6.0.</p>
+<p class="lead">Reads and analyses the long-term archive disks of a legacy DCS on your own computer. Version 0.6.1.</p>
 
 <nav><b>Contents</b><ol>
 <li><a href="#start">Getting started</a></li><li><a href="#import">Plants and import</a></li><li><a href="#signals">Signals and charts</a></li>
@@ -40,6 +40,7 @@ ul,ol{padding-left:22px}li{margin:3px 0}code,kbd{font:13px ui-monospace,Menlo,mo
 <li><b>Signal database extract (optional):</b> the folder holding <code>bpr_signal.dat</code> and <code>bpr_kennz.dat</code>. It supplies the plant designations, descriptions, units, cabinets, block types and signal groups.</li>
 </ol>
 <p>To add or refresh names only, leave step 1 empty and type the name of a plant that is already decoded. After an update, import the extract again this way to get the newest name features: signal groups, group colours and scales, and the extract summary on the Data range tab.</p>
+<p><b>Adding disks later:</b> you can add another disk to a plant at any time. Choose the new disk folder and type the same plant name; the plant then opens all its disks together. Every archive file is checked by its content before decoding. A file that is already in the plant is skipped, even when it comes from a copy with another folder name, and the import reports how many files were already there. Files decoded by an older version of the program are decoded again in place.</p>
 <p>The plant list shows every decoded plant in your data folder. Click <b>Open</b> to switch plants.</p>
 
 <h2 id="signals">3. Signals and charts</h2>
@@ -135,6 +136,7 @@ ul,ol{padding-left:22px}li{margin:3px 0}code,kbd{font:13px ui-monospace,Menlo,mo
 <ul>
 <li>Shows where the archive starts and ends, how long it covers, and the number of files and values.</li>
 <li>The archive files are drawn on a time axis, one lane per disk. Gaps of more than a minute without a file are marked in red.</li>
+<li>Periods that appear on two different disks are marked in orange, and the count is shown as "periods on two disks".</li>
 <li>Values per day help you spot quiet or busy days.</li>
 <li><b>How the signals got their names</b> shows, per functional area, which signals are named in the extract, which are named from their block instance, and which have no name.</li>
 <li>A summary of the signal database extract lists its header, functional areas, files and row counts.</li>
