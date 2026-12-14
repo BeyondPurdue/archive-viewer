@@ -28,6 +28,7 @@ try {
   const s = await get(`/api/series?tag=${fb}.${ap}.${inst}.${ea}&px=2000`); assert.ok(s.n > 1000);
   assert.match(await (await fetch(base + '/')).text(), /Archive Viewer/);
   assert.match(await (await fetch(base + '/events.js')).text(), /api\/soe/);
+  assert.match(await (await fetch(base + '/explorer.js')).text(), /classhist/);
   assert.equal(await raw('evil.example:' + port), 403);
   assert.ok(fs.existsSync(path.join(tmp, 'data', 'demo', '_tags.parquet')));
   console.log(`package OK on ${process.platform}-${process.arch}: ${info.rows} values, ${info.files} files, runtime ${node}`);

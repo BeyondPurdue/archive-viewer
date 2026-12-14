@@ -45,6 +45,14 @@ test('demo archive decodes, gets names and is served', async () => {
     assert.deepEqual(al.rows.map((x) => x[3]), ['00MKA01 EU001', '10HAH50 CP001']);
     // snapshot records of the state carried into a file carry the cause "state at archive start" and are not listed
     assert.equal((await get('/api/soe?limit=5000')).rows.filter((x) => x[9] === 'state at archive start').length, 0);
+    // SOE Explorer: class histogram, timeline grouped by class, signal card with its place in the system
+    const ch = await get(`/api/soe/classhist?px=30&cls=0`);
+    assert.equal(ch.t.length, ch.A.length);
+    assert.equal(ch.A.reduce((x, y) => x + y, 0), (await get('/api/soe?cls=2&limit=1')).total);
+    const tl = await get(`/api/soe/timeline?from=${b.rows[0][0]}&to=${b.rows[0][0] + 60000}&cls=2`);
+    assert.deepEqual(tl.rows.map((x) => x.grp), ['A', 'A']);
+    const card = await get(`/api/tag?tag=${e.rows[0][2]}`);
+    assert.equal(card.grp, 'A'); assert.equal(card.dataType, 'binary');
     // a binary chart holds the state over the whole window and plots only 0 or 1
     const bs = await get(`/api/series?tag=${e.rows[0][2]}`);
     assert.ok(bs.v.every((v) => v === 0 || v === 1)); assert.equal(bs.t.at(-1), info.to);

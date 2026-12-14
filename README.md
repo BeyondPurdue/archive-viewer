@@ -51,12 +51,13 @@ Output: `data/<plant>/<disk>/<TAV>.parquet`. Every file carries the decoder vers
 - Tag names (plant designation, signal, description, unit, range) joined on the archive address from the signal database extract.
 - Binary signals: the state is bit 0 of flag byte 30 (the 8-byte value field of a binary record is not used). Binary charts are drawn as 0/1 steps with the signal's text for state 1.
 - Viewer, Signals tab: search by plant designation or description, up to 4 trends on one zoomable time axis (min/max per pixel), raw records.
-- Viewer, Events (SOE) tab: every binary state change in time order to the millisecond, duplicates between archive files removed; filter by words and state; event density strip with drag-to-zoom; busiest minutes (often trips or upsets); signals with the most changes; a timeline with one row per signal in the order of its first change; per-signal history of changes; CSV export.
+- Viewer, Events (SOE) tab: every binary state change in time order to the millisecond, duplicates between archive files removed; filter by words, state, event class (alarm, warning, tolerance, faults, operator actions) and quality; event density strip with drag-to-zoom; busiest minutes (often trips or upsets); signals with the most changes; a timeline with one row per signal in the order of its first change; per-signal history of changes; CSV export with class, cause and quality.
+- Viewer, SOE Explorer tab: events at a glance over the whole archive, coloured by class; click or drag to zoom; trip candidates (minutes with the most alarm signals changing); saved studies with a note, kept in your browser; a timeline grouped by class (warnings, alarms, faults, tolerance, operator actions, signal changes) with a time cursor to the millisecond and a minimap; a signal card with its whole history coloured by class and its place in the system (functional area, automation processor, cabinet and slot, block instance) from the signal database extract.
 
 ## Known limits
 
-- Some signal types (-5 to -12) are not decoded yet. The meaning of the cause codes, of quality 128 and of the other flag bits is not known; they are shown as raw numbers.
-- The Events tab lists binary state changes from the process archive. Alarm classes (alarm, warning, fault) are not in these files, so events are not grouped by class.
+- Some signal types (-5 to -12) are not decoded yet. Event class, cause and quality codes are decoded; the address is functional area, automation processor, instance and I/O number.
+- The Events and SOE Explorer tabs show binary state changes from the process archive. Each record carries the signal's event class, the cause and a quality code, and the viewer decodes all three. Analog limit messages and operator commands are in the archive too, but these tabs do not list them yet.
 - Only archive files with header `PDA_003` have been tested.
 
 ## Measured

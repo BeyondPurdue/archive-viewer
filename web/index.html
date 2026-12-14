@@ -47,8 +47,29 @@ th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
 #sigpanel{background:#fff;border:1px solid var(--orange);border-radius:8px;padding:10px 12px;margin-bottom:8px;position:relative}
 #sigpanel h3{margin:0 0 2px;font:600 14px ui-monospace,Menlo,monospace;color:var(--navy)}#sigpanel .x{position:absolute;right:8px;top:6px}
 #sigbars{height:60px;position:relative;margin:6px 0;border-bottom:1px solid var(--line)}#sigbars div{position:absolute;bottom:0;background:var(--orange)}
+#exmain{padding:0;display:flex;flex-direction:column;position:relative}
+.xnav{display:flex;gap:10px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line);background:#fff;flex-wrap:wrap}
+.xnav h2{margin:0 8px 0 0;font-size:16px;color:var(--navy)}.xnav input[type=search]{padding:6px 9px;border:1px solid var(--line);border-radius:6px;font:inherit;width:260px}
+#xcls{display:flex;gap:10px;flex-wrap:wrap;font-size:13px}#xcls label{display:flex;align-items:center;gap:4px;cursor:pointer}#xcls i{display:inline-block;width:12px;height:12px;border-radius:2px}#xcls span{color:var(--muted);font-size:12px}
+.xbody{padding:12px 16px;overflow:auto;flex:1}
+.ovr{position:relative;height:200px;background:#fff;border:1px solid var(--line);border-radius:8px 8px 0 0;cursor:crosshair}.ovr div,.bars div,#xmini div{position:absolute}
+.xaxis{position:relative;height:20px;font-size:11px;color:var(--muted);background:#fff;border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px;margin-bottom:4px}.xaxis span{position:absolute;transform:translateX(-50%);top:3px;white-space:nowrap}.xaxis span:first-child{transform:none;left:4px!important}.xaxis span:last-child{transform:translateX(-100%)}
+.xcols{display:flex;gap:16px;margin-top:12px;flex-wrap:wrap}.xcols>div{flex:1;min-width:300px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 0}
+.xcols h4{margin:2px 12px 6px;font-size:12px;color:var(--navy);text-transform:uppercase;letter-spacing:.04em}.xcols .hint{padding:4px 12px}
+.xcols .it{padding:7px 12px;border-top:1px solid #f0ebe0;cursor:pointer;position:relative}.xcols .it:hover{background:#f6f1e6}.xcols .it b{color:var(--navy)}.xcols .it em{float:right;color:var(--muted);font-style:normal;font-size:12px}
+.xcols .it span{display:block;color:var(--muted);font-size:12px}.xcols .it span.w{font-family:ui-monospace,Menlo,monospace;font-size:11px}.xcols .del{position:absolute;right:10px;bottom:6px;padding:2px 8px;font-size:11px}
+#xsvg{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:calc(100vh - 290px);position:relative}
+#xsvg svg text{font:12px ui-monospace,Menlo,monospace;fill:#222}#xsvg svg .d{font:11px system-ui;fill:var(--muted)}#xsvg svg .sc{font:10px system-ui;fill:var(--muted);letter-spacing:.03em}#xsvg svg .gh{font:700 13px system-ui;fill:var(--navy)}
+#xsvg .lab{cursor:pointer}#xsvg .lab:hover text{fill:var(--orange)}
+#xtl{position:relative}#xtip{position:absolute;background:#fff;border:1px solid #d32f2f;border-radius:6px;padding:4px 8px;font-size:12px;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.15);white-space:nowrap}
+#xmini{position:relative;height:44px;background:#fff;border:1px solid var(--line);border-radius:8px;margin-top:8px;cursor:crosshair;overflow:hidden}#xmini .vp{top:0;bottom:0;border:2px solid #d32f2f;background:rgba(211,47,47,.08)}
+#xdim{position:fixed;inset:0;background:rgba(20,30,45,.35);z-index:5}#xcard{position:fixed;right:24px;top:70px;width:min(520px,92vw);max-height:calc(100vh - 100px);overflow:auto;background:#fff;border-radius:10px;padding:14px 16px;z-index:6;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+#xcard h3{margin:0 70px 2px 0;font:600 15px ui-monospace,Menlo,monospace;color:var(--navy)}#xcard h3 span{font-weight:400;color:var(--muted);font-size:12px}#xcard .x{position:absolute;right:12px;top:10px}
+#xcard .big{font:700 34px system-ui;margin-top:8px}.bars{position:relative;height:90px;border-bottom:1px solid var(--line);margin-top:8px}.xaxis2{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+#xcard .kv{display:flex;gap:10px;padding:5px 0;border-top:1px solid #f0ebe0;font-size:13px}#xcard .kv span{width:190px;color:var(--muted);flex:none}#xcard .kv b{font-weight:600}
+header h1,.tabs button,header>span:last-child{white-space:nowrap}#info{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style></head><body>
-<header><h1>Archive Viewer</h1><span id="info">loading</span><span class="tabs"><button class="on" id="tabSig">Signals</button><button id="tabEv">Events (SOE)</button></span><span style="margin-left:auto">lab prototype, read-only, times in UTC</span></header>
+<header><h1>Archive Viewer</h1><span id="info">loading</span><span class="tabs"><button class="on" id="tabSig">Signals</button><button id="tabEv">Events (SOE)</button><button id="tabEx">SOE Explorer</button></span><span style="margin-left:auto">lab prototype, read-only, times in UTC</span></header>
 <main>
 <aside id="evside" class="hidden">
   <h4>Busiest minutes</h4><div class="hint" style="padding:0 10px 4px">Most binary signals changing within one minute. Often trips or upsets; check them.</div><div id="bursts"></div>
@@ -66,6 +87,24 @@ th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
   <div class="pager"><button class="alt" id="eprev">Earlier</button><button class="alt" id="enext">Later</button><span class="hint">Binary state changes in time order, millisecond resolution, duplicates between archive files removed. +ms is the time since the first event on this page. Click a designation for its history.</span></div>
   <div id="evt"></div>
   <div id="tl" class="hidden"></div>
+</section>
+<section id="exmain" class="hidden">
+  <div class="xnav"><button class="alt hidden" id="xback">‹ Home</button><h2 id="xtitle">Home</h2><input type="search" id="xq" placeholder="Search plant designation or text" autocomplete="off"><span id="xcls"></span></div>
+  <div class="xbody">
+    <div id="xhome">
+      <div class="bar"><b style="color:var(--navy)">Events at a glance, coloured by class</b><span class="hint" id="xymax"></span><button class="alt hidden" id="xhfull">Whole archive</button></div>
+      <div class="ovr" id="xover"></div><div class="xaxis" id="xaxis"></div><div class="hint" id="xoverh"></div>
+      <div class="xcols"><div><h4>Saved studies</h4><div id="xstudies"></div></div>
+        <div><h4>Trip candidates</h4><div class="hint">Minutes with the most alarm signals changing, one per ten minutes. Candidates only: check each one.</div><div id="xtrips"></div></div></div>
+    </div>
+    <div id="xtl" class="hidden">
+      <div class="bar"><b style="color:var(--navy)" id="xwin"></b><button class="alt" id="xearlier">Earlier</button><button class="alt" id="xlater">Later</button><button class="alt" id="xout">Zoom out</button><button id="xsave">Save study</button></div>
+      <div id="xsvg"></div><div id="xtip" class="hidden"></div>
+      <div class="hint" id="xtlh" style="margin-top:4px"></div>
+      <div id="xmini"></div><div class="hint" id="xminih"></div>
+    </div>
+  </div>
+  <div id="xdim" class="hidden"></div><div id="xcard" class="hidden"></div>
 </section>
 <aside id="sigside">
   <div class="search">
@@ -86,4 +125,5 @@ th{background:#f3eee3;font-family:system-ui;position:sticky;top:0}
 <script src="/uPlot.iife.min.js"></script>
 <script src="/app.js"></script>
 <script src="/events.js"></script>
+<script src="/explorer.js"></script>
 </body></html>

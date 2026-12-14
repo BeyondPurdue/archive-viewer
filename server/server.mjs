@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DuckDBInstance } from '@duckdb/node-api';
-import { classLetters, classText, causeText, qualityText } from '../lib/codes.mjs';
+import { classLetters, classText, causeText, qualityText, classGroup, GROUPS, GROUP_SQL, DATA_TYPE } from '../lib/codes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
@@ -38,6 +38,8 @@ await con.run(`CREATE VIEW ev AS SELECT * REPLACE (CASE WHEN sigtype = -3 THEN (
 await con.run(nameFiles.length
   ? `CREATE TABLE names AS SELECT DISTINCT ON (fb, ap, inst, ea) * FROM read_parquet(${list(nameFiles)})`
   : `CREATE TABLE names (fb SMALLINT, ap SMALLINT, inst SMALLINT, ea SMALLINT, kks VARCHAR, sig VARCHAR, descr VARCHAR, unit VARCHAR, range VARCHAR)`);
+// columns added in 0.4.1 (functional area name, cabinet, slot): older name files lack them
+for (const c of ['area', 'cabinet', 'slot']) await con.run(`ALTER TABLE names ADD COLUMN IF NOT EXISTS ${c} VARCHAR`);
 await con.run(`CREATE TABLE tags AS
   SELECT a.*, n.kks, n.sig, n.descr, n.unit, n.range FROM (
     SELECT fb, ap, inst, ea, any_value(k0) k0, any_value(fbtype) fbtype, any_value(sigtype) sigtype,
@@ -100,15 +102,17 @@ async function api(url) {
   }
   if (url.pathname === '/api/tag') {
     const m2 = tagRe.exec(s.get('tag') || ''); if (!m2) throw new Error('tag must be fb.ap.inst.ea');
-    const r = await q(`SELECT kks, sig, descr, unit, range, n, sigtype, k0 FROM tags WHERE fb = ? AND ap = ? AND inst = ? AND ea = ?`, m2.slice(1, 5).map(Number));
-    return r[0] ? { kks: r[0][0], sig: r[0][1], descr: r[0][2], unit: r[0][3], range: r[0][4], n: r[0][5], bin: r[0][6] === -3,
-      cls: classLetters(r[0][7]), clsText: classText(r[0][7]) } : {};
+    const r = await q(`SELECT t.kks, t.sig, t.descr, t.unit, t.range, t.n, t.sigtype, t.k0, t.fbtype, n.area, n.cabinet, n.slot
+      FROM tags t LEFT JOIN names n USING (fb, ap, inst, ea) WHERE t.fb = ? AND t.ap = ? AND t.inst = ? AND t.ea = ?`, m2.slice(1, 5).map(Number));
+    const [kks, sig, descr, unit, range, n, sigtype, k0, fbtype, area, cabinet, slot] = r[0] || [];
+    return r[0] ? { kks, sig, descr, unit, range, n, bin: sigtype === -3, cls: classLetters(k0), clsText: classText(k0), grp: classGroup(k0),
+      sigtype, dataType: DATA_TYPE[sigtype] || String(sigtype), blockType: fbtype, area, cabinet, slot } : {};
   }
   if (url.pathname.startsWith('/api/soe')) return soeApi(url.pathname, s);
   const m = tagRe.exec(s.get('tag') || '');
   if (!m) throw new Error('tag must be fb.ap.inst.ea');
   const key = m.slice(1, 5).map(Number);
-  const from = Number(s.get('from') || win[0]), to = Number(s.get('to') || win[1]);
+  const from = Math.round(Number(s.get('from') || win[0])), to = Math.round(Number(s.get('to') || win[1]));
   const cond = `fb = ? AND ap = ? AND inst = ? AND ea = ? AND ts BETWEEN make_timestamp(? * 1000) AND make_timestamp(? * 1000)`;
   if (url.pathname === '/api/series') {
     const px = Math.min(Math.max(Number(s.get('px') || 1200), 100), 4000);
@@ -146,7 +150,7 @@ async function api(url) {
 
 // Filters shared by the event endpoints: time window, words (designation, signal, description, state text), state.
 function soeWhere(s) {
-  const from = Number(s.get('from') || win[0]), to = Number(s.get('to') || win[1]);
+  const from = Math.round(Number(s.get('from') || win[0])), to = Math.round(Number(s.get('to') || win[1]));
   let where = `NOT e.snap AND e.ts BETWEEN make_timestamp(? * 1000) AND make_timestamp(? * 1000)`; const params = [from, to];
   let term = (s.get('q') || '').trim();
   const exact = tagRe.exec(term); // an address alone means exactly that signal
@@ -184,6 +188,15 @@ async function soeApi(p, s) {
     const rows = await q(`SELECT (epoch_ms(e.ts) // ?) * ? b, count(*) FROM ${soeFrom} WHERE ${where} GROUP BY b ORDER BY b`, [bucket, bucket, ...params]);
     return { bucketMs: bucket, t: rows.map((r) => r[0]), n: rows.map((r) => r[1]) };
   }
+  if (p === '/api/soe/classhist') { // events per time bucket split by class group (A, W, T, F, P, S), for the overview chart
+    const px = Math.min(Math.max(Number(s.get('px') || 120), 10), 1000);
+    const bucket = Math.max(1, Math.ceil((to - from) / px));
+    const rows = await q(`SELECT (epoch_ms(e.ts) // ?) * ? b, ${GROUP_SQL} g, count(*) FROM ${soeFrom} WHERE ${where} GROUP BY b, g ORDER BY b`, [bucket, bucket, ...params]);
+    const t = [...new Set(rows.map((r) => r[0]))], ix = new Map(t.map((v, i) => [v, i]));
+    const out = { bucketMs: bucket, t }; for (const g of GROUPS) out[g] = t.map(() => 0);
+    for (const [b, g, c] of rows) out[g][ix.get(b)] = c;
+    return out;
+  }
   if (p === '/api/soe/top') { // signals with the most state changes
     const rows = await q(`SELECT e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea id, any_value(n.kks), any_value(n.sig), any_value(n.descr), any_value(n.range),
         count(*) c, count(*) FILTER (WHERE e.st = 1) c1, strftime(min(e.ts), '%Y-%m-%d %H:%M:%S.%g'), strftime(max(e.ts), '%Y-%m-%d %H:%M:%S.%g')
@@ -198,8 +211,9 @@ async function soeApi(p, s) {
     return { rows };
   }
   if (p === '/api/soe/timeline') { // one row per signal that changes in the window, ordered by its first change
-    const sigs = await q(`SELECT e.fb, e.ap, e.inst, e.ea, any_value(n.kks), any_value(n.sig), any_value(n.descr), any_value(n.range), epoch_us(min(e.ts)) first, count(*)
-      FROM ${soeFrom} WHERE ${where} GROUP BY e.fb, e.ap, e.inst, e.ea ORDER BY first, e.fb, e.ap, e.inst, e.ea LIMIT 80`, params);
+    const lim = Math.min(Math.max(Number(s.get('limit') || 80), 1), 200);
+    const sigs = await q(`SELECT e.fb, e.ap, e.inst, e.ea, any_value(n.kks), any_value(n.sig), any_value(n.descr), any_value(n.range), epoch_us(min(e.ts)) first, count(*),
+        mode(e.et) et FROM ${soeFrom} WHERE ${where} GROUP BY e.fb, e.ap, e.inst, e.ea ORDER BY first, e.fb, e.ap, e.inst, e.ea LIMIT ${lim}`, params);
     if (!sigs.length) return { rows: [] };
     const keys = sigs.map((r) => `(${r.slice(0, 4).map(Number).join(', ')})`).join(', ');
     const inKeys = `(e.fb, e.ap, e.inst, e.ea) IN (${keys})`;
@@ -210,9 +224,10 @@ async function soeApi(p, s) {
       WHERE ${inKeys} AND e.ts < make_timestamp(? * 1000) GROUP BY ALL`, [from]);
     const pm = new Map(prev), cm = new Map();
     for (const [id, us, st] of ch) { if (!cm.has(id)) cm.set(id, []); cm.get(id).push([us, st]); }
-    return { rows: sigs.map(([fb, ap, inst, ea, kks, sig, descr, range, first, c]) => {
-      const id = `${fb}.${ap}.${inst}.${ea}`; return { id, kks, sig, descr, range, first, n: c, before: pm.has(id) ? pm.get(id) : null, ch: cm.get(id) || [] };
-    }), more: sigs.length === 80 };
+    return { rows: sigs.map(([fb, ap, inst, ea, kks, sig, descr, range, first, c, et]) => {
+      const id = `${fb}.${ap}.${inst}.${ea}`;
+      return { id, kks, sig, descr, range, first, n: c, et, grp: classGroup(et), cls: classLetters(et), before: pm.has(id) ? pm.get(id) : null, ch: cm.get(id) || [] };
+    }), more: sigs.length === lim };
   }
   if (p === '/api/soe.csv') { // the filtered list as a spreadsheet file, at most 200,000 rows
     const rows = (await q(`SELECT strftime(e.ts, '%Y-%m-%d %H:%M:%S.%g'), coalesce(n.kks, ''), coalesce(n.sig, ''), coalesce(n.descr, ''), e.st, coalesce(n.range, ''),
@@ -231,6 +246,7 @@ const files = {
   '/': path.join(root, 'web', 'index.html'),
   '/app.js': path.join(root, 'web', 'app.js'),
   '/events.js': path.join(root, 'web', 'events.js'),
+  '/explorer.js': path.join(root, 'web', 'explorer.js'),
   '/uPlot.min.css': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.min.css'),
   '/uPlot.iife.min.js': path.join(root, 'node_modules', 'uplot', 'dist', 'uPlot.iife.min.js'),
 };

@@ -22,14 +22,18 @@ for (const f of read('bpr_kennz.dat')) {
   const id = `${k[1]}.${k[2]}.${k[4]}.${k[5]}`;
   if (!rows.has(id)) { rows.set(id, { k, kks: f[8].trim(), sig: f[9].trim(), descr: '', unit: '', range: '', src: 'bpr_kennz' }); extra++; }
 }
+// Where a signal sits: functional area name (bpr_fktbereich) and the block's cabinet and slot (bpr_instanz).
+const area = new Map(read('bpr_fktbereich.dat').map((f) => [parseInt(f[0], 10), (f[1] || '').trim()]));
+const place = new Map(read('bpr_instanz.dat').map((f) => [`${parseInt(f[0], 10)}.${parseInt(f[3], 10)}`, [(f[9] || '').trim(), (f[10] || '').trim()]]));
 const db = await DuckDBInstance.create(':memory:'); const con = await db.connect();
 await con.run(`CREATE TABLE t (fb SMALLINT, ap SMALLINT, inst SMALLINT, ea SMALLINT, k0 SMALLINT, fbtype SMALLINT, sigtype SMALLINT,
-  kks VARCHAR, sig VARCHAR, descr VARCHAR, unit VARCHAR, range VARCHAR, src VARCHAR)`);
+  kks VARCHAR, sig VARCHAR, descr VARCHAR, unit VARCHAR, range VARCHAR, src VARCHAR, area VARCHAR, cabinet VARCHAR, slot VARCHAR)`);
 const app = await con.createAppender('t');
 for (const r of rows.values()) {
   const [k0, fb, ap, , inst, ea, fbtype, sigtype] = r.k;
   for (const v of [fb, ap, inst, ea, k0, fbtype, sigtype]) app.appendSmallInt(v);
-  for (const v of [r.kks, r.sig, r.descr, r.unit, r.range, r.src]) app.appendVarchar(v);
+  const [cab, slot] = place.get(`${fb}.${inst}`) || ['', ''];
+  for (const v of [r.kks, r.sig, r.descr, r.unit, r.range, r.src, area.get(fb) || '', cab, slot]) app.appendVarchar(v);
   app.endRow();
 }
 app.closeSync();
