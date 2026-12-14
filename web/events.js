@@ -17,6 +17,7 @@
   // state 1 shows the signal's text; state 0 shows it in brackets, as the plant's own event list does for "going"
   const stateText = (st, txt) => (st === 1 ? (txt ? `1 ${esc(txt)}` : '1') : (txt ? `0 [${esc(txt)}]` : '0'));
   let view = 'list';
+  const cut = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
 
   async function list() {
     const [j, ms] = await get(`/api/soe?${qs(`&limit=${PAGE}&offset=${offset}`)}`);
@@ -49,7 +50,7 @@
     if (b - a > 6 * 3600e3) { box.innerHTML = '<div class="empty">Zoom in to six hours or less for the timeline: drag across the bar strip above, or pick a busy minute on the left.</div>'; return; }
     const [j, ms] = await get(`/api/soe/timeline?${qs()}`);
     if (!j.rows.length) { box.innerHTML = '<div class="empty">No binary events in this window.</div>'; return; }
-    const L = 390, W = Math.max(500, box.clientWidth - 20), RH = 22, top = 28, H = top + j.rows.length * RH + 8;
+    const L = 420, W = Math.max(500, box.clientWidth - 20), RH = 22, top = 28, H = top + j.rows.length * RH + 8;
     const x = (us) => L + ((us / 1000 - a) / (b - a)) * (W - L - 10);
     const ticks = []; const step = [1, 5, 10, 30, 60, 300, 600, 1800, 3600].map((v) => v * 1000).find((v) => (b - a) / v <= 10) || 3600e3;
     for (let t = Math.ceil(a / step) * step; t <= b - (b - a) * 0.04; t += step) ticks.push(t);
@@ -60,8 +61,8 @@
       for (const [us, s2] of r.ch) { if (st === 1) segs.push([from, us]); st = s2; from = us; }
       if (st === 1) segs.push([from, b * 1000]);
       const label = r.kks ? `${r.kks} ${r.sig || ''}` : r.id;
-      svg += `<rect x="0" y="${y}" width="${W}" height="${RH}" fill="${i % 2 ? '#fbf8f2' : '#fff'}"/>`;
-      svg += `<g class="lab" data-id="${r.id}" data-us="${r.first}" data-name="${esc(label)}" data-descr="${esc(r.descr || '')}" data-txt="${esc(r.range || '')}"><rect x="0" y="${y}" width="${L - 8}" height="${RH}" fill="transparent"/><text x="6" y="${y + 15}">${esc(label)}</text><text x="170" y="${y + 15}" class="d">${esc((r.descr || '').slice(0, 22))}${r.range ? ` · ${esc(r.range.slice(0, 10))}` : ''}</text></g>`;
+      svg += `<rect x="0" y="${y}" width="${W}" height="${RH}" fill="${i % 2 ? '#fbf8f2' : '#fff'}"/><line x1="${L - 4}" x2="${L - 4}" y1="${y}" y2="${y + RH}" stroke="#d9d2c3"/>`;
+      svg += `<g class="lab" data-id="${r.id}" data-us="${r.first}" data-name="${esc(label)}" data-descr="${esc(r.descr || '')}" data-txt="${esc(r.range || '')}"><rect x="0" y="${y}" width="${L - 8}" height="${RH}" fill="transparent"/><text x="6" y="${y + 15}">${esc(label)}</text><text x="170" y="${y + 15}" class="d">${esc(cut(r.descr || '', 26))}${r.range ? ` · ${esc(cut(r.range, 10))}` : ''}</text></g>`;
       for (const [s1, s2] of segs) svg += `<rect x="${x(s1)}" y="${y + 5}" width="${Math.max(2, x(s2) - x(s1))}" height="${RH - 10}" fill="#e8a061" stroke="#b5520a" stroke-width="0.6"><title>${esc(label)}: 1${r.range ? ` ${esc(r.range)}` : ''} from ${fmt(s1 / 1000)}.${String(Math.round(s1 / 1000) % 1000).padStart(3, '0')}</title></rect>`;
       for (const [us, s2] of r.ch) svg += `<path d="M${x(us)},${y + (s2 ? 3 : 19)} l-3.5,${s2 ? 6 : -6} h7 z" fill="${s2 ? '#b5520a' : '#1f3a5f'}"><title>${fmt(us / 1000)}.${String(Math.floor(us / 1000) % 1000).padStart(3, '0')} → ${s2}</title></path>`;
       if (r.before === null) svg += `<text x="${L - 4}" y="${y + 15}" class="d" text-anchor="end">?</text>`;
