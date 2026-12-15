@@ -167,12 +167,22 @@
       y += GH;
       for (const r of rs) {
         const g = r.grp || 'S', segs = []; let st = r.before, from = tj.a * 1000;
-        for (const [us, s2] of r.ch) { if (st === 1) segs.push([from, us]); st = s2; from = us; }
-        if (st === 1) segs.push([from, tj.b * 1000]);
         const label = r.kks ? `${r.kks} ${r.sig || ''}`.trim() : r.id;
+        let dens = '';
+        if (r.dense) { // too many changes to draw one by one: changes per time slot, darker = more changes
+          const mx = Math.max(1, ...r.dense.map((d) => d[1])), w = r.slotUs;
+          for (const [t0, n, last] of r.dense) {
+            if (st === 1 && t0 > from) segs.push([from, t0]);
+            dens += `<rect x="${x(t0)}" y="${y + 4}" width="${Math.max(1, x(t0 + w) - x(t0))}" height="${RH - 8}" fill="${COL[g]}" fill-opacity="${(0.2 + 0.8 * Math.log1p(n) / Math.log1p(mx)).toFixed(2)}"/>`;
+            st = last; from = t0 + w;
+          }
+          dens = `<g><title>${esc(label)}: ${r.n.toLocaleString()} changes in this window, too many to draw one by one. Darker means more changes. Zoom in to see each change.</title>${dens}</g>`;
+        } else for (const [us, s2] of r.ch) { if (st === 1) segs.push([from, us]); st = s2; from = us; }
+        if (st === 1) segs.push([from, tj.b * 1000]);
         svg += `<line x1="0" x2="${W}" y1="${y + RH}" y2="${y + RH}" stroke="#f0ebe0"/><g class="lab" data-id="${r.id}" data-us="${r.first}" data-y="${y}"><rect x="0" y="${y}" width="${L - 6}" height="${RH}" fill="transparent"/>
           <text x="8" y="${y + 13}"><tspan fill="${COL[g]}" font-weight="700">${g}</tspan> ${esc(label)} <tspan class="d">(${r.n})</tspan></text><text x="8" y="${y + 25}" class="sc">${esc((r.descr || '').toUpperCase())}${r.range ? ` · ${esc(r.range.toUpperCase())}` : ''}</text></g>`;
         for (const [s1, s2] of segs) bars += `<rect x="${x(s1)}" y="${y + 7}" width="${Math.max(2, x(s2) - x(s1))}" height="${RH - 14}" rx="2" fill="${FILL[g]}" stroke="${COL[g]}" stroke-width="1"/>`;
+        bars += dens;
         for (const [us, s2] of r.ch) bars += `<line x1="${x(us)}" x2="${x(us)}" y1="${y + 4}" y2="${y + RH - 4}" stroke="${s2 ? COL[g] : '#1f3a5f'}" stroke-width="${s2 ? 1.6 : 1}"><title>${esc(label)} ${msf(us)} → ${s2}</title></line>`;
         if (r.before === null) svg += `<text x="${L - 4}" y="${y + 19}" class="d" text-anchor="end">?</text>`;
         y += RH;
@@ -181,7 +191,7 @@
     svg += `<g clip-path="url(#xclip)">${bars}</g><line id="xcur" x1="-10" x2="-10" y1="${top - 4}" y2="${H}" stroke="#d32f2f" stroke-width="1.2" pointer-events="none"/><rect id="xsel" x="0" y="0" width="0" height="${H}" fill="rgba(224,123,36,.18)" pointer-events="none"/><line id="xdrop" x1="0" x2="${L}" y1="-10" y2="-10" stroke="#e07b24" stroke-width="3" pointer-events="none"/></svg>`;
     if (tj.rows.length) box.innerHTML = svg;
     else box.innerHTML = '<div class="empty">No events of the chosen classes in this window. Tick more classes above or widen the window.</div>';
-    $('xtlh').textContent = tj.rows.length ? `${tj.rows.length}${tj.more ? ' (first 150)' : ''} signals, grouped by ${grpBy === 'cls' ? 'class' : grpBy === 'none' ? 'nothing' : grpBy === 'ap' ? 'automation processor' : grpBy === 'area' ? 'functional area' : 'cabinet'}. (n) is the number of changes in this window. Bar: state 1; coloured stroke: change to 1; navy: change to 0; "?": no earlier state in the archive. Mouse wheel zooms, drag ${dragMode === 'zoom' ? 'across the bars zooms' : 'pans'}; drag a designation up or down to reorder, click it for its card. ${tj.ms} ms` : '';
+    $('xtlh').textContent = tj.rows.length ? `${tj.rows.length}${tj.more ? ' (first 150)' : ''} signals, grouped by ${grpBy === 'cls' ? 'class' : grpBy === 'none' ? 'nothing' : grpBy === 'ap' ? 'automation processor' : grpBy === 'area' ? 'functional area' : 'cabinet'}. (n) is the number of changes in this window. Bar: state 1; coloured stroke: change to 1; navy: change to 0; "?": no earlier state in the archive.${tj.rows.some((r) => r.dense) ? ' Shaded band: a signal changing too often to draw each change (darker = more changes); zoom in to see them.' : ''} Mouse wheel zooms, drag ${dragMode === 'zoom' ? 'across the bars zooms' : 'pans'}; drag a designation up or down to reorder, click it for its card. ${tj.ms} ms` : '';
     bind(L, R, W);
   }
   function bind(L, R) {

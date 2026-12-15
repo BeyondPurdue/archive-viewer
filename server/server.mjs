@@ -512,10 +512,20 @@ async function soeApi(p, s) {
     const sigs = await q(`SELECT e.fb, e.ap, e.inst, e.ea, any_value(n.kks), any_value(n.sig), any_value(n.descr), any_value(n.range), epoch_us(min(e.ts)) first, count(*),
         mode(e.et) et, any_value(n.area), any_value(n.cabinet), any_value(n.slot), any_value(n.blockName) FROM ${soeFrom} WHERE ${where} GROUP BY e.fb, e.ap, e.inst, e.ea ORDER BY first, e.fb, e.ap, e.inst, e.ea LIMIT ${lim}`, params);
     if (!sigs.length) return { rows: [] };
-    const keys = sigs.map((r) => `(${r.slice(0, 4).map(Number).join(', ')})`).join(', ');
+    // Signals that change very often (a chattering contact can change ten times a second) would make the page draw
+    // millions of lines and the browser run out of memory. Up to DENSE changes in the window a signal gets every change;
+    // above that it gets the changes counted per time slot (1/500 of the window) with the state at the end of each slot.
+    const DENSE = 400, NB = 500, keyOf = (r) => `(${r.slice(0, 4).map(Number).join(', ')})`;
+    const keys = sigs.map(keyOf).join(', ');
     const inKeys = `(e.fb, e.ap, e.inst, e.ea) IN (${keys})`;
-    const ch = await q(`SELECT e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea, epoch_us(e.ts), e.st FROM soe e
-      WHERE NOT e.snap AND ${inKeys} AND e.ts BETWEEN make_timestamp(? * 1000) AND make_timestamp(? * 1000) ORDER BY e.ts`, [from, to]);
+    const sparse = sigs.filter((r) => Number(r[9]) <= DENSE), dense = sigs.filter((r) => Number(r[9]) > DENSE);
+    const ch = sparse.length ? await q(`SELECT e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea, epoch_us(e.ts), e.st FROM soe e
+      WHERE NOT e.snap AND (e.fb, e.ap, e.inst, e.ea) IN (${sparse.map(keyOf).join(', ')}) AND e.ts BETWEEN make_timestamp(? * 1000) AND make_timestamp(? * 1000) ORDER BY e.ts`, [from, to]) : [];
+    const slotUs = Math.max(1, Math.ceil(((to - from) * 1000) / NB));
+    const dn = dense.length ? await q(`SELECT e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea, (floor((epoch_us(e.ts) - ${from * 1000}) / ${slotUs}))::INTEGER b, count(*)::INTEGER, arg_max(e.st, e.ts)::INTEGER
+      FROM soe e WHERE NOT e.snap AND (e.fb, e.ap, e.inst, e.ea) IN (${dense.map(keyOf).join(', ')}) AND e.ts BETWEEN make_timestamp(? * 1000) AND make_timestamp(? * 1000) GROUP BY ALL ORDER BY 1, 2`, [from, to]) : [];
+    const dm = new Map();
+    for (const [id, bi, n, last] of dn) { if (!dm.has(id)) dm.set(id, []); dm.get(id).push([from * 1000 + bi * slotUs, n, last]); }
     // state carried into the window: the last change or snapshot before it (null if the archive holds none)
     const prev = await q(`SELECT e.fb || '.' || e.ap || '.' || e.inst || '.' || e.ea, arg_max(e.st, e.ts)::INTEGER FROM soe e
       WHERE ${inKeys} AND e.ts < make_timestamp(? * 1000) GROUP BY ALL`, [from]);
@@ -524,7 +534,7 @@ async function soeApi(p, s) {
     return { rows: sigs.map(([fb, ap, inst, ea, kks, sig, descr, range, first, c, et, area, cabinet, slot, block]) => {
       const id = `${fb}.${ap}.${inst}.${ea}`;
       return { id, fb, ap, kks, sig, descr, range, first, n: c, et, grp: classGroup(et), cls: classLetters(et), area, cabinet, slot, block,
-        before: pm.has(id) ? pm.get(id) : null, ch: cm.get(id) || [] };
+        before: pm.has(id) ? pm.get(id) : null, ch: cm.get(id) || [], ...(dm.has(id) ? { dense: dm.get(id), slotUs } : {}) };
     }), more: sigs.length === lim };
   }
   if (p === '/api/soe/stats') { // Pareto: binary state changes per signal, functional area, AP, cabinet, block type, group or class

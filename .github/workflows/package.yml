@@ -61,16 +61,19 @@ jobs:
         run: |
           mkdir -p out
           [ "$(uname -m)" = arm64 ] || { echo "expected Apple Silicon runner"; exit 1; }
-          (cd dist && ditto -c -k --keepParent "Archive Viewer" "../out/Archive-Viewer-$V-macOS-AppleSilicon.zip")
-          rm -rf /tmp/unz && mkdir /tmp/unz && ditto -x -k out/*.zip /tmp/unz && node tools/check-package.mjs "/tmp/unz/Archive Viewer"
-          bash -n "/tmp/unz/Archive Viewer/Archive Viewer.command"
+          # the folder name says the system, so a Linux folder is not mistaken for the Mac one
+          mv "dist/Archive Viewer" "dist/Archive Viewer for Mac"
+          (cd dist && ditto -c -k --keepParent "Archive Viewer for Mac" "../out/Archive-Viewer-$V-macOS-AppleSilicon.zip")
+          rm -rf /tmp/unz && mkdir /tmp/unz && ditto -x -k out/*.zip /tmp/unz && node tools/check-package.mjs "/tmp/unz/Archive Viewer for Mac"
+          bash -n "/tmp/unz/Archive Viewer for Mac/Archive Viewer.command"
       - name: Linux tar.xz
         if: runner.os == 'Linux'
         run: |
           mkdir -p out
-          tar -C dist -cJf "out/Archive-Viewer-$V-Linux-x64.tar.xz" "Archive Viewer"
-          rm -rf /tmp/unt && mkdir /tmp/unt && tar -C /tmp/unt -xJf out/*.tar.xz && node tools/check-package.mjs "/tmp/unt/Archive Viewer"
-          sh -n "/tmp/unt/Archive Viewer/archive-viewer"
+          mv "dist/Archive Viewer" "dist/Archive Viewer for Linux"
+          tar -C dist -cJf "out/Archive-Viewer-$V-Linux-x64.tar.xz" "Archive Viewer for Linux"
+          rm -rf /tmp/unt && mkdir /tmp/unt && tar -C /tmp/unt -xJf out/*.tar.xz && node tools/check-package.mjs "/tmp/unt/Archive Viewer for Linux"
+          sh -n "/tmp/unt/Archive Viewer for Linux/archive-viewer"
       - run: ls -l out
       - uses: actions/upload-artifact@v4
         with: { name: '${{ matrix.name }}', path: out/*, compression-level: 0 }
